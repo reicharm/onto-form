@@ -26,9 +26,9 @@ describe('ExportPanel rootClass', () => {
       }
     })
 
-    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dcat-ap-at-catalogue', 'dcat:Catalog')
-    expect(toTurtleMock).toHaveBeenCalledWith({}, 'dcat-ap-at-catalogue', 'dcat:Catalog')
-    expect(toRDFXMLMock).toHaveBeenCalledWith({}, 'dcat-ap-at-catalogue', 'dcat:Catalog')
+    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dcat-ap-at-catalogue', 'dcat:Catalog', {})
+    expect(toTurtleMock).toHaveBeenCalledWith({}, 'dcat-ap-at-catalogue', 'dcat:Catalog', {})
+    expect(toRDFXMLMock).toHaveBeenCalledWith({}, 'dcat-ap-at-catalogue', 'dcat:Catalog', {})
   })
 
   it('defaults to dcat:Dataset when no rootClass prop is given', () => {
@@ -40,6 +40,25 @@ describe('ExportPanel rootClass', () => {
       }
     })
 
-    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dcat-ap-at', 'dcat:Dataset')
+    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dcat-ap-at', 'dcat:Dataset', {})
+  })
+})
+
+describe('ExportPanel prefixes', () => {
+  it('passes the document prefixes (from the loaded SHACL shape) through to the exporter', () => {
+    const prefixes = { dzg: 'https://data.gv.at/shapes/dcat-ap-at-dzg#' }
+    mount(ExportPanel, {
+      props: {
+        formData: {},
+        standard: 'dzg',
+        rootClass: 'dcat:Dataset',
+        prefixes,
+        lang: 'de'
+      }
+    })
+
+    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', prefixes)
+    expect(toTurtleMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', prefixes)
+    expect(toRDFXMLMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', prefixes)
   })
 })

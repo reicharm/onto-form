@@ -52,7 +52,7 @@ export class BaseConfigResolver {
     }
 
     const vocabWarnings = await this.resolveVocabularies(mergedFields)
-    return { mergedFields, vocabWarnings }
+    return { mergedFields, vocabWarnings, prefixes: parser.prefixes }
   }
 
   async resolveVocabularies(fields) {

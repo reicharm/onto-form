@@ -8,7 +8,7 @@ export class ViewConfigResolver extends BaseConfigResolver {
   //   'dcat-ap-at.field.dct:title.label' overrides 'field.dct:title.label'
   async resolve(standard, { translations = {} } = {}) {
     const uiConfig = await this.loadUIConfig(standard)
-    const { mergedFields, vocabWarnings } = await this.resolveFields(standard, uiConfig, { translations })
+    const { mergedFields, vocabWarnings, prefixes } = await this.resolveFields(standard, uiConfig, { translations })
 
     const sections = (uiConfig.sections || []).map(section => {
       if (section.type === 'section') {
@@ -52,7 +52,8 @@ export class ViewConfigResolver extends BaseConfigResolver {
       rootClass: uiConfig.rootClass || 'dcat:Dataset',
       sections,
       fields: mergedFields,
-      vocabWarnings
+      vocabWarnings,
+      prefixes
     }
   }
 

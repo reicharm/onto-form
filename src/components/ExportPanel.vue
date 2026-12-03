@@ -69,6 +69,7 @@ const props = defineProps({
   formData: Object,
   standard: String,
   rootClass: { type: String, default: 'dcat:Dataset' },
+  prefixes: { type: Object, default: () => ({}) },
   lang: String,
   preview: { type: Boolean, default: false }
 })
@@ -78,9 +79,9 @@ const activeTab = ref('jsonld')
 const copied    = ref(false)
 const exporter  = new RDFExporter()
 
-const jsonld = computed(() => exporter.toJSONLD(props.formData, props.standard, props.rootClass))
-const turtle = computed(() => exporter.toTurtle(props.formData, props.standard, props.rootClass))
-const rdfxml = computed(() => exporter.toRDFXML(props.formData, props.standard, props.rootClass))
+const jsonld = computed(() => exporter.toJSONLD(props.formData, props.standard, props.rootClass, props.prefixes))
+const turtle = computed(() => exporter.toTurtle(props.formData, props.standard, props.rootClass, props.prefixes))
+const rdfxml = computed(() => exporter.toRDFXML(props.formData, props.standard, props.rootClass, props.prefixes))
 
 const currentContent = computed(() => {
   if (activeTab.value === 'jsonld') return jsonld.value

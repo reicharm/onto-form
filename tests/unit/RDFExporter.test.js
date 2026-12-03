@@ -236,4 +236,35 @@ describe('RDFExporter', () => {
       expect(result).toContain('</dcat:Dataset>')
     })
   })
+
+  describe('document prefixes (from the loaded SHACL shape)', () => {
+    const dzgPrefixes = { dzg: 'https://data.gv.at/shapes/dcat-ap-at-dzg#' }
+
+    it('toTurtle declares a custom profile prefix alongside the generic defaults', () => {
+      const fd = { 'dzg:workingState': 'in Bearbeitung' }
+      const result = exporter.toTurtle(fd, 'dzg', 'dcat:Dataset', dzgPrefixes)
+      expect(result).toContain('@prefix dzg: <https://data.gv.at/shapes/dcat-ap-at-dzg#> .')
+      expect(result).toContain('@prefix dct: <http://purl.org/dc/terms/> .')
+      expect(result).toContain('dzg:workingState "in Bearbeitung"')
+    })
+
+    it('toRDFXML declares a custom profile prefix alongside the generic defaults', () => {
+      const fd = { 'dzg:workingState': 'in Bearbeitung' }
+      const result = exporter.toRDFXML(fd, 'dzg', 'dcat:Dataset', dzgPrefixes)
+      expect(result).toContain('xmlns:dzg="https://data.gv.at/shapes/dcat-ap-at-dzg#"')
+      expect(result).toContain('xmlns:dct="http://purl.org/dc/terms/"')
+    })
+
+    it('toJSONLD merges a custom profile prefix into @context', () => {
+      const doc = JSON.parse(exporter.toJSONLD({}, 'dzg', 'dcat:Dataset', dzgPrefixes))
+      expect(doc['@context'].dzg).toBe('https://data.gv.at/shapes/dcat-ap-at-dzg#')
+      expect(doc['@context'].dct).toBe('http://purl.org/dc/terms/')
+    })
+
+    it('works with no prefixes argument (backward compatible)', () => {
+      expect(() => exporter.toTurtle({})).not.toThrow()
+      expect(() => exporter.toRDFXML({})).not.toThrow()
+      expect(() => exporter.toJSONLD({})).not.toThrow()
+    })
+  })
 })

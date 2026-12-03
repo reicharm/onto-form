@@ -40,6 +40,7 @@ const SHACL_SHAPES = {
 
 vi.mock('../../src/services/SHACLParser.js', () => {
   class SHACLParser {
+    prefixes = { ex: 'http://example.org/' }
     async parse() { return SHACL_SHAPES }
   }
   return { SHACLParser }
@@ -229,6 +230,15 @@ describe('FormConfigResolver', () => {
       })
       const result = await resolver.resolve('test')
       expect(result.version).toBe('2.1.0')
+    })
+
+    it('returns the SHACL document\'s own @prefix declarations, for re-serializing data with RDFExporter', async () => {
+      global.fetch = makeFetchOk({
+        '/shacl/test.ttl': SHACL_DUMMY,
+        '/config/ui-config.test.json': UI_CONFIG
+      })
+      const result = await resolver.resolve('test')
+      expect(result.prefixes).toEqual({ ex: 'http://example.org/' })
     })
   })
 
