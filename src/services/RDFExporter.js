@@ -111,7 +111,15 @@ export class RDFExporter {
     const lines = []
 
     for (const [key, value] of Object.entries(formData || {})) {
-      if (value == null || value === '' || key === 'dct:identifier') continue
+      if (value == null || value === '') continue
+
+      // dct:identifier doubles as the resource's rdf:about above, but DCAT-AP
+      // also expects it as its own literal property — always a literal,
+      // never a resource reference, even when its value looks like a URI.
+      if (key === 'dct:identifier') {
+        lines.push(`    <${key}>${escapeXML(String(value))}</${key}>`)
+        continue
+      }
 
       if (Array.isArray(value)) {
         for (const item of value) {
@@ -208,7 +216,15 @@ export class RDFExporter {
     const lines = []
 
     for (const [key, value] of Object.entries(formData || {})) {
-      if (value == null || value === '' || key === 'dct:identifier') continue
+      if (value == null || value === '') continue
+
+      // dct:identifier doubles as the subject above, but DCAT-AP also
+      // expects it as its own literal property — always a literal, never a
+      // resource reference, even when its value looks like a URI.
+      if (key === 'dct:identifier') {
+        lines.push(`    ${key} "${escapeTurtle(String(value))}"`)
+        continue
+      }
 
       if (Array.isArray(value)) {
         // Repeatable: one triple per item
