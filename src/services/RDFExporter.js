@@ -20,10 +20,22 @@ const CONTEXT = {
   dcatapatdmp: 'http://dcat-ap.at/dev/dmp/'
 }
 
+// Merge the SHACL document's own @prefix declarations (as resolved by
+// SHACLParser/BaseConfigResolver, e.g. DZG's dzg:/dcatat:/stat: namespaces)
+// on top of a base prefix map. Document prefixes win on a name collision,
+// since they reflect what the loaded profile actually declared.
+function mergePrefixes(base, docPrefixes) {
+  return { ...base, ...(docPrefixes || {}) }
+}
+
 export class RDFExporter {
-  toJSONLD(formData, standard, rootClass = 'dcat:Dataset') {
+  toJSONLD(formData, standard, rootClass = 'dcat:Dataset', prefixes) {
+    const context = { ...CONTEXT }
+    for (const [prefix, ns] of Object.entries(prefixes || {})) {
+      if (ns) context[prefix] = ns
+    }
     const doc = {
-      '@context': CONTEXT,
+      '@context': context,
       '@type': rootClass,
       '@id': formData['dct:identifier'] || `_:dataset_${Date.now()}`
     }
@@ -77,18 +89,21 @@ export class RDFExporter {
     return JSON.stringify(doc, null, 2)
   }
 
-  toRDFXML(formData, standard, rootClass = 'dcat:Dataset') {
-    const nsDecls = [
-      '  xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"',
-      '  xmlns:dct="http://purl.org/dc/terms/"',
-      '  xmlns:dcat="http://www.w3.org/ns/dcat#"',
-      '  xmlns:foaf="http://xmlns.com/foaf/0.1/"',
-      '  xmlns:skos="http://www.w3.org/2004/02/skos/core#"',
-      '  xmlns:vcard="http://www.w3.org/2006/vcard/ns#"',
-      '  xmlns:xsd="http://www.w3.org/2001/XMLSchema#"',
-      '  xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"',
-      '  xmlns:dcatapatdmp="http://dcat-ap.at/dev/dmp/"',
-    ].join('\n')
+  toRDFXML(formData, standard, rootClass = 'dcat:Dataset', prefixes) {
+    const nsMap = mergePrefixes({
+      rdf: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
+      dct: 'http://purl.org/dc/terms/',
+      dcat: 'http://www.w3.org/ns/dcat#',
+      foaf: 'http://xmlns.com/foaf/0.1/',
+      skos: 'http://www.w3.org/2004/02/skos/core#',
+      vcard: 'http://www.w3.org/2006/vcard/ns#',
+      xsd: 'http://www.w3.org/2001/XMLSchema#',
+      rdfs: 'http://www.w3.org/2000/01/rdf-schema#',
+      dcatapatdmp: 'http://dcat-ap.at/dev/dmp/'
+    }, prefixes)
+    const nsDecls = Object.entries(nsMap)
+      .map(([prefix, ns]) => `  xmlns:${prefix}="${ns}"`)
+      .join('\n')
 
     const id = formData['dct:identifier']
     const aboutAttr = id && isURI(id) ? ` rdf:about="${escapeXML(id)}"` : ''
@@ -168,18 +183,21 @@ export class RDFExporter {
     ].join('\n')
   }
 
-  toTurtle(formData, standard, rootClass = 'dcat:Dataset') {
+  toTurtle(formData, standard, rootClass = 'dcat:Dataset', docPrefixes) {
+    const nsMap = mergePrefixes({
+      dct: 'http://purl.org/dc/terms/',
+      dcat: 'http://www.w3.org/ns/dcat#',
+      foaf: 'http://xmlns.com/foaf/0.1/',
+      xsd: 'http://www.w3.org/2001/XMLSchema#',
+      skos: 'http://www.w3.org/2004/02/skos/core#',
+      vcard: 'http://www.w3.org/2006/vcard/ns#',
+      rdf: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
+      geo: 'http://www.opengis.net/ont/geosparql#',
+      locn: 'http://www.w3.org/ns/locn#',
+      dcatapatdmp: 'http://dcat-ap.at/dev/dmp/'
+    }, docPrefixes)
     const prefixes = [
-      '@prefix dct: <http://purl.org/dc/terms/> .',
-      '@prefix dcat: <http://www.w3.org/ns/dcat#> .',
-      '@prefix foaf: <http://xmlns.com/foaf/0.1/> .',
-      '@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .',
-      '@prefix skos: <http://www.w3.org/2004/02/skos/core#> .',
-      '@prefix vcard: <http://www.w3.org/2006/vcard/ns#> .',
-      '@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .',
-      '@prefix geo: <http://www.opengis.net/ont/geosparql#> .',
-      '@prefix locn: <http://www.w3.org/ns/locn#> .',
-      '@prefix dcatapatdmp: <http://dcat-ap.at/dev/dmp/> .',
+      ...Object.entries(nsMap).map(([prefix, ns]) => `@prefix ${prefix}: <${ns}> .`),
       ''
     ]
 

@@ -18,8 +18,14 @@ const DATATYPE_MAP = {
 }
 
 export class SHACLParser {
+  // The document's own @prefix declarations, captured during parse() and
+  // exposed for callers that also need to serialize data back out using the
+  // same namespace prefixes the shape was written with (e.g. RDFExporter).
+  prefixes = {}
+
   async parse(ttlContent) {
     const { store, prefixes } = await parseTTLToStore(ttlContent)
+    this.prefixes = prefixes
     const rawShapes = {}
 
     // First pass: parse all NodeShapes into raw shapes

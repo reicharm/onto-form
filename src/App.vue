@@ -75,6 +75,7 @@
       :formData="formData"
       :standard="effectiveStandard"
       :rootClass="formConfig?.rootClass"
+      :prefixes="formConfig?.prefixes"
       :lang="lang"
       @close="showExport = false"
     />
@@ -84,6 +85,7 @@
       :formData="formData"
       :standard="effectiveStandard"
       :rootClass="formConfig?.rootClass"
+      :prefixes="formConfig?.prefixes"
       :lang="lang"
       :preview="true"
       @close="showPreview = false"
