@@ -1,4 +1,5 @@
 import { isURI, isDate, isWKT } from './rdfTypeUtils.js'
+import { expandXsdDatatype } from './numericDatatypes.js'
 
 const CONTEXT = {
   dct: 'http://purl.org/dc/terms/',
@@ -28,8 +29,23 @@ function mergePrefixes(base, docPrefixes) {
   return { ...base, ...(docPrefixes || {}) }
 }
 
+// Resolved field metadata (the same `fields` map MetadataForm/App.vue already
+// hold, including subFields) lets the exporter tag a numeric value with the
+// exact xsd: datatype the SHACL shape declared (e.g. dcat:byteSize as
+// xsd:nonNegativeInteger), rather than exporting it as an untyped string
+// literal that wouldn't satisfy the shape's sh:datatype constraint.
+function numericDatatype(fields, key) {
+  const field = fields?.[key]
+  return field?.type === 'number' ? (field.datatype || 'xsd:decimal') : null
+}
+
+function numericSubFieldDatatype(fields, parentKey, subKey) {
+  const subField = fields?.[parentKey]?.subFields?.find(sf => sf.id === subKey)
+  return subField?.type === 'number' ? (subField.datatype || 'xsd:decimal') : null
+}
+
 export class RDFExporter {
-  toJSONLD(formData, standard, rootClass = 'dcat:Dataset', prefixes) {
+  toJSONLD(formData, standard, rootClass = 'dcat:Dataset', prefixes, fields) {
     const context = { ...CONTEXT }
     for (const [prefix, ns] of Object.entries(prefixes || {})) {
       if (ns) context[prefix] = ns
@@ -56,7 +72,9 @@ export class RDFExporter {
             for (const [subKey, subVal] of Object.entries(item)) {
               if (!subKey.includes(':') || subKey === 'rdf:type') continue
               if (!subVal) continue
-              if (isURI(subVal)) node[subKey] = { '@id': subVal }
+              const subDatatype = numericSubFieldDatatype(fields, key, subKey)
+              if (subDatatype) node[subKey] = { '@value': String(subVal), '@type': subDatatype }
+              else if (isURI(subVal)) node[subKey] = { '@id': subVal }
               else if (isWKT(subVal)) node[subKey] = { '@value': subVal, '@type': 'http://www.opengis.net/ont/geosparql#wktLiteral' }
               else node[subKey] = subVal
             }
@@ -72,7 +90,9 @@ export class RDFExporter {
         for (const [subKey, subVal] of Object.entries(value)) {
           if (!subKey.includes(':') || subKey === 'rdf:type') continue
           if (!subVal) continue
-          if (isURI(subVal)) node[subKey] = { '@id': subVal }
+          const subDatatype = numericSubFieldDatatype(fields, key, subKey)
+          if (subDatatype) node[subKey] = { '@value': String(subVal), '@type': subDatatype }
+          else if (isURI(subVal)) node[subKey] = { '@id': subVal }
           else if (isWKT(subVal)) node[subKey] = { '@value': subVal, '@type': 'http://www.opengis.net/ont/geosparql#wktLiteral' }
           else node[subKey] = subVal
         }
@@ -82,14 +102,15 @@ export class RDFExporter {
         const nonEmpty = Object.fromEntries(Object.entries(value).filter(([, v]) => v))
         if (Object.keys(nonEmpty).length > 0) doc[key] = nonEmpty
       } else {
-        doc[key] = value
+        const datatype = numericDatatype(fields, key)
+        doc[key] = datatype ? { '@value': String(value), '@type': datatype } : value
       }
     }
 
     return JSON.stringify(doc, null, 2)
   }
 
-  toRDFXML(formData, standard, rootClass = 'dcat:Dataset', prefixes) {
+  toRDFXML(formData, standard, rootClass = 'dcat:Dataset', prefixes, fields) {
     const nsMap = mergePrefixes({
       rdf: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
       dct: 'http://purl.org/dc/terms/',
@@ -134,7 +155,9 @@ export class RDFExporter {
             for (const [subKey, subVal] of Object.entries(item)) {
               if (!subKey.includes(':') || subKey === 'rdf:type') continue
               if (!subVal) continue
-              if (isURI(subVal)) subLines.push(`        <${subKey} rdf:resource="${escapeXML(subVal)}"/>`)
+              const subDatatype = numericSubFieldDatatype(fields, key, subKey)
+              if (subDatatype) subLines.push(`        <${subKey} rdf:datatype="${expandXsdDatatype(subDatatype)}">${escapeXML(String(subVal))}</${subKey}>`)
+              else if (isURI(subVal)) subLines.push(`        <${subKey} rdf:resource="${escapeXML(subVal)}"/>`)
               else if (isDate(subVal)) subLines.push(`        <${subKey} rdf:datatype="http://www.w3.org/2001/XMLSchema#date">${escapeXML(subVal)}</${subKey}>`)
               else if (isWKT(subVal)) subLines.push(`        <${subKey} rdf:datatype="http://www.opengis.net/ont/geosparql#wktLiteral">${escapeXML(String(subVal))}</${subKey}>`)
               else subLines.push(`        <${subKey}>${escapeXML(String(subVal))}</${subKey}>`)
@@ -142,6 +165,8 @@ export class RDFExporter {
             if (subLines.length > 0) {
               lines.push(`    <${key}>\n      <${rdfType}>\n${subLines.join('\n')}\n      </${rdfType}>\n    </${key}>`)
             }
+          } else if (numericDatatype(fields, key)) {
+            lines.push(`    <${key} rdf:datatype="${expandXsdDatatype(numericDatatype(fields, key))}">${escapeXML(String(item))}</${key}>`)
           } else if (isURI(item)) {
             lines.push(`    <${key} rdf:resource="${escapeXML(item)}"/>`)
           } else if (item) {
@@ -158,7 +183,9 @@ export class RDFExporter {
         for (const [subKey, subVal] of Object.entries(value)) {
           if (!subKey.includes(':') || subKey === 'rdf:type') continue
           if (!subVal) continue
-          if (isURI(subVal)) subLines.push(`        <${subKey} rdf:resource="${escapeXML(subVal)}"/>`)
+          const subDatatype = numericSubFieldDatatype(fields, key, subKey)
+          if (subDatatype) subLines.push(`        <${subKey} rdf:datatype="${expandXsdDatatype(subDatatype)}">${escapeXML(String(subVal))}</${subKey}>`)
+          else if (isURI(subVal)) subLines.push(`        <${subKey} rdf:resource="${escapeXML(subVal)}"/>`)
           else if (isDate(subVal)) subLines.push(`        <${subKey} rdf:datatype="http://www.w3.org/2001/XMLSchema#date">${escapeXML(subVal)}</${subKey}>`)
           else if (isWKT(subVal)) subLines.push(`        <${subKey} rdf:datatype="http://www.opengis.net/ont/geosparql#wktLiteral">${escapeXML(String(subVal))}</${subKey}>`)
           else subLines.push(`        <${subKey}>${escapeXML(String(subVal))}</${subKey}>`)
@@ -170,6 +197,8 @@ export class RDFExporter {
         for (const [lang, v] of Object.entries(value)) {
           if (v) lines.push(`    <${key} xml:lang="${lang}">${escapeXML(v)}</${key}>`)
         }
+      } else if (numericDatatype(fields, key)) {
+        lines.push(`    <${key} rdf:datatype="${expandXsdDatatype(numericDatatype(fields, key))}">${escapeXML(String(value))}</${key}>`)
       } else if (isURI(value)) {
         lines.push(`    <${key} rdf:resource="${escapeXML(value)}"/>`)
       } else if (isDate(value)) {
@@ -191,7 +220,7 @@ export class RDFExporter {
     ].join('\n')
   }
 
-  toTurtle(formData, standard, rootClass = 'dcat:Dataset', docPrefixes) {
+  toTurtle(formData, standard, rootClass = 'dcat:Dataset', docPrefixes, fields) {
     const nsMap = mergePrefixes({
       dct: 'http://purl.org/dc/terms/',
       dcat: 'http://www.w3.org/ns/dcat#',
@@ -240,7 +269,9 @@ export class RDFExporter {
             for (const [subKey, subVal] of Object.entries(item)) {
               if (!subKey.includes(':') || subKey === 'rdf:type') continue
               if (!subVal) continue
-              if (isURI(subVal)) subLines.push(`        ${subKey} <${subVal}>`)
+              const subDatatype = numericSubFieldDatatype(fields, key, subKey)
+              if (subDatatype) subLines.push(`        ${subKey} "${escapeTurtle(String(subVal))}"^^${subDatatype}`)
+              else if (isURI(subVal)) subLines.push(`        ${subKey} <${subVal}>`)
               else if (isDate(subVal)) subLines.push(`        ${subKey} "${subVal}"^^xsd:date`)
               else if (isWKT(subVal)) subLines.push(`        ${subKey} "${escapeTurtle(String(subVal))}"^^geo:wktLiteral`)
               else subLines.push(`        ${subKey} "${escapeTurtle(String(subVal))}"`)
@@ -249,6 +280,8 @@ export class RDFExporter {
               const inner = subLines.map((l, i) => i < subLines.length - 1 ? l + ' ;' : l).join('\n')
               lines.push(`    ${key} [\n${inner}\n    ]`)
             }
+          } else if (numericDatatype(fields, key)) {
+            lines.push(`    ${key} "${escapeTurtle(String(item))}"^^${numericDatatype(fields, key)}`)
           } else if (isURI(item)) {
             lines.push(`    ${key} <${item}>`)
           } else if (item) {
@@ -262,7 +295,9 @@ export class RDFExporter {
         for (const [subKey, subVal] of Object.entries(value)) {
           if (!subKey.includes(':') || subKey === 'rdf:type') continue
           if (!subVal) continue
-          if (isURI(subVal)) subLines.push(`        ${subKey} <${subVal}>`)
+          const subDatatype = numericSubFieldDatatype(fields, key, subKey)
+          if (subDatatype) subLines.push(`        ${subKey} "${escapeTurtle(String(subVal))}"^^${subDatatype}`)
+          else if (isURI(subVal)) subLines.push(`        ${subKey} <${subVal}>`)
           else if (isDate(subVal)) subLines.push(`        ${subKey} "${subVal}"^^xsd:date`)
           else if (isWKT(subVal)) subLines.push(`        ${subKey} "${escapeTurtle(String(subVal))}"^^geo:wktLiteral`)
           else subLines.push(`        ${subKey} "${escapeTurtle(String(subVal))}"`)
@@ -279,6 +314,8 @@ export class RDFExporter {
           .filter(([, v]) => v)
           .map(([lang, v]) => `"${escapeTurtle(v)}"@${lang}`)
         if (parts.length > 0) lines.push(`    ${key} ${parts.join(', ')}`)
+      } else if (numericDatatype(fields, key)) {
+        lines.push(`    ${key} "${escapeTurtle(String(value))}"^^${numericDatatype(fields, key)}`)
       } else if (isURI(value)) {
         lines.push(`    ${key} <${value}>`)
       } else if (isDate(value)) {

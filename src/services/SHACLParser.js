@@ -6,15 +6,20 @@ const XSD  = 'http://www.w3.org/2001/XMLSchema#'
 const RDFS = 'http://www.w3.org/2000/01/rdf-schema#'
 const PV   = 'https://piveau.eu/ns/voc#'
 
+const NUMERIC_XSD_LOCAL_NAMES = [
+  'integer', 'decimal', 'double', 'float',
+  'nonNegativeInteger', 'positiveInteger', 'nonPositiveInteger', 'negativeInteger',
+  'long', 'int', 'short', 'byte',
+  'unsignedLong', 'unsignedInt', 'unsignedShort', 'unsignedByte'
+]
+
 const DATATYPE_MAP = {
-  [`${XSD}string`]:              'text',
-  [`${XSD}date`]:                'date',
-  [`${XSD}dateTime`]:            'date',
-  [`${XSD}anyURI`]:              'uri',
-  [`${RDF}langString`]:          'langstring',
-  [`${XSD}integer`]:             'text',
-  [`${XSD}decimal`]:             'text',
-  [`${XSD}nonNegativeInteger`]:  'text'
+  [`${XSD}string`]:     'text',
+  [`${XSD}date`]:       'date',
+  [`${XSD}dateTime`]:   'date',
+  [`${XSD}anyURI`]:     'uri',
+  [`${RDF}langString`]: 'langstring',
+  ...Object.fromEntries(NUMERIC_XSD_LOCAL_NAMES.map(name => [`${XSD}${name}`, 'number']))
 }
 
 export class SHACLParser {
@@ -131,6 +136,11 @@ function parsePropertyShape(triples, store, prefixes) {
     options,
     visible: true
   }
+
+  // Numeric fields carry their exact xsd: datatype (e.g. "xsd:nonNegativeInteger")
+  // so NumberField.vue, useValidation.js and RDFExporter.js can enforce/emit
+  // the precise numeric constraint the SHACL shape declared, not just "a number".
+  if (type === 'number') field.datatype = compactIRI(datatype, prefixes)
 
   if (linkedShape) field._linkedShape = linkedShape
 

@@ -196,7 +196,8 @@
       "hint": { "de": "Geografische Region als Bounding Box oder Geometrie", "en": "Geographic region as bounding box or geometry" }
     },
     "dcat:spatialResolutionInMeters": {
-      "type": "text",
+      "type": "number",
+      "datatype": "xsd:decimal",
       "label": { "de": "Räumliche Auflösung (Meter)", "en": "Spatial Resolution (Meters)" }
     },
     "dcat:temporalResolution": {
@@ -414,7 +415,7 @@
             { "id": "spdx:checksumValue", "type": "text", "required": true, "label": { "de": "Wert", "en": "Value" } }
           ]
         },
-        { "id": "dcat:byteSize", "type": "text", "required": true, "label": { "de": "Dateigröße (Byte)", "en": "Byte Size" }, "hint": { "de": "Kann geschätzt sein", "en": "May be estimated" } },
+        { "id": "dcat:byteSize", "type": "number", "datatype": "xsd:nonNegativeInteger", "required": true, "label": { "de": "Dateigröße (Byte)", "en": "Byte Size" }, "hint": { "de": "Kann geschätzt sein", "en": "May be estimated" } },
         { "id": "dct:issued", "type": "date", "label": { "de": "Veröffentlichungsdatum", "en": "Issued" } },
         { "id": "dct:modified", "type": "date", "label": { "de": "Zuletzt geändert", "en": "Modified" } },
         { "id": "dct:rights", "type": "uri", "label": { "de": "Rechtehinweis", "en": "Rights" } },
@@ -425,7 +426,7 @@
         { "id": "dcat:compressFormat", "type": "uri", "label": { "de": "Komprimierungsformat", "en": "Compression Format" } },
         { "id": "dcat:packageFormat", "type": "uri", "label": { "de": "Paketformat", "en": "Package Format" } },
         { "id": "dcat:temporalResolution", "type": "text", "label": { "de": "Zeitliche Auflösung", "en": "Temporal Resolution" } },
-        { "id": "dcat:spatialResolutionInMeters", "type": "text", "label": { "de": "Räumliche Auflösung (Meter)", "en": "Spatial Resolution (Meters)" } },
+        { "id": "dcat:spatialResolutionInMeters", "type": "number", "datatype": "xsd:decimal", "label": { "de": "Räumliche Auflösung (Meter)", "en": "Spatial Resolution (Meters)" } },
         { "id": "dct:type", "type": "uri", "label": { "de": "Distributionstyp", "en": "Distribution Type" } },
         { "id": "dcatap:applicableLegislation", "type": "uri", "multiple": true, "label": { "de": "Anwendbare Rechtsvorschrift", "en": "Applicable Legislation" } },
         {

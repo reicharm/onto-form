@@ -284,4 +284,55 @@ describe('RDFExporter', () => {
       expect(() => exporter.toJSONLD({})).not.toThrow()
     })
   })
+
+  describe('numeric field datatype tagging (resolved field metadata)', () => {
+    const byteSizeField = { 'dcat:byteSize': { type: 'number', datatype: 'xsd:nonNegativeInteger' } }
+    const distributionField = {
+      'dcat:distribution': { subFields: [{ id: 'dcat:byteSize', type: 'number', datatype: 'xsd:nonNegativeInteger' }] }
+    }
+
+    it('toTurtle tags a top-level numeric field with its exact xsd: datatype', () => {
+      const result = exporter.toTurtle({ 'dcat:byteSize': 1024 }, 'dzg', 'dcat:Dataset', {}, byteSizeField)
+      expect(result).toContain('dcat:byteSize "1024"^^xsd:nonNegativeInteger')
+    })
+
+    it('toTurtle tags a numeric sub-field (distribution) with its exact xsd: datatype', () => {
+      const fd = { 'dcat:distribution': { 'dcat:byteSize': 1024 } }
+      const result = exporter.toTurtle(fd, 'dzg', 'dcat:Dataset', {}, distributionField)
+      expect(result).toContain('dcat:byteSize "1024"^^xsd:nonNegativeInteger')
+    })
+
+    it('toRDFXML tags a top-level numeric field with its exact xsd: datatype', () => {
+      const result = exporter.toRDFXML({ 'dcat:byteSize': 1024 }, 'dzg', 'dcat:Dataset', {}, byteSizeField)
+      expect(result).toContain('<dcat:byteSize rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">1024</dcat:byteSize>')
+    })
+
+    it('toRDFXML tags a numeric sub-field (distribution) with its exact xsd: datatype', () => {
+      const fd = { 'dcat:distribution': { 'dcat:byteSize': 1024 } }
+      const result = exporter.toRDFXML(fd, 'dzg', 'dcat:Dataset', {}, distributionField)
+      expect(result).toContain('<dcat:byteSize rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">1024</dcat:byteSize>')
+    })
+
+    it('toJSONLD tags a top-level numeric field with an @type value object', () => {
+      const doc = JSON.parse(exporter.toJSONLD({ 'dcat:byteSize': 1024 }, 'dzg', 'dcat:Dataset', {}, byteSizeField))
+      expect(doc['dcat:byteSize']).toEqual({ '@value': '1024', '@type': 'xsd:nonNegativeInteger' })
+    })
+
+    it('toJSONLD tags a numeric sub-field (distribution) with an @type value object', () => {
+      const fd = { 'dcat:distribution': { 'dcat:byteSize': 1024 } }
+      const doc = JSON.parse(exporter.toJSONLD(fd, 'dzg', 'dcat:Dataset', {}, distributionField))
+      expect(doc['dcat:distribution']['dcat:byteSize']).toEqual({ '@value': '1024', '@type': 'xsd:nonNegativeInteger' })
+    })
+
+    it('a non-numeric field is unaffected by field metadata', () => {
+      const result = exporter.toTurtle({ 'dct:title': 'Hello' }, 'dzg', 'dcat:Dataset', {}, byteSizeField)
+      expect(result).toContain('dct:title "Hello"')
+    })
+
+    it('works with no fields argument (backward compatible)', () => {
+      expect(() => exporter.toTurtle({ 'dcat:byteSize': 1024 })).not.toThrow()
+      expect(() => exporter.toRDFXML({ 'dcat:byteSize': 1024 })).not.toThrow()
+      expect(() => exporter.toJSONLD({ 'dcat:byteSize': 1024 })).not.toThrow()
+    })
+  })
 })

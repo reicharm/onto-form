@@ -223,3 +223,40 @@ describe('requiredIf (conditional required)', () => {
     expect(validateField(field, '', 'en', formData)).toEqual(['This field is required.'])
   })
 })
+
+describe('numeric fields (type: "number")', () => {
+  it('accepts a plain non-negative integer for an xsd:nonNegativeInteger field', () => {
+    const field = { type: 'number', datatype: 'xsd:nonNegativeInteger' }
+    expect(validateField(field, 1024, 'en')).toEqual([])
+  })
+
+  it('rejects a non-numeric value', () => {
+    const field = { type: 'number', datatype: 'xsd:nonNegativeInteger' }
+    expect(validateField(field, 'abc', 'en')).toEqual(['Please enter a valid number.'])
+  })
+
+  it('rejects a negative value for an xsd:nonNegativeInteger field', () => {
+    const field = { type: 'number', datatype: 'xsd:nonNegativeInteger' }
+    expect(validateField(field, -5, 'en')).toEqual(['Value must not be negative.'])
+  })
+
+  it('rejects a fractional value for an xsd:nonNegativeInteger field', () => {
+    const field = { type: 'number', datatype: 'xsd:nonNegativeInteger' }
+    expect(validateField(field, 1.5, 'en')).toEqual(['Please enter a whole number.'])
+  })
+
+  it('allows a negative value for an xsd:decimal field', () => {
+    const field = { type: 'number', datatype: 'xsd:decimal' }
+    expect(validateField(field, -1.5, 'en')).toEqual([])
+  })
+
+  it('allows a fractional value for an xsd:decimal field', () => {
+    const field = { type: 'number', datatype: 'xsd:decimal' }
+    expect(validateField(field, 0.5, 'en')).toEqual([])
+  })
+
+  it('skips numeric validation when the field is empty and not required', () => {
+    const field = { type: 'number', datatype: 'xsd:nonNegativeInteger' }
+    expect(validateField(field, '', 'en')).toEqual([])
+  })
+})

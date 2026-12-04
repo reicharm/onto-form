@@ -1,4 +1,5 @@
 import TextField from '../components/fields/TextField.vue'
+import NumberField from '../components/fields/NumberField.vue'
 import TextareaField from '../components/fields/TextareaField.vue'
 import SelectField from '../components/fields/SelectField.vue'
 import DateField from '../components/fields/DateField.vue'
@@ -25,6 +26,7 @@ export const fieldComponentMap = {
   uri: URIField,
   langstring: LangStringField,
   text: TextField,
+  number: NumberField,
   multiselect: MultiSelectField,
   map: MapField,
   searchselect: SearchSelectField,
