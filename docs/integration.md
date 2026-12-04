@@ -144,7 +144,7 @@ Beispiel für `assetsBaseUrl: '/ontoform-assets/'`:
 - UI-Config: `/ontoform-assets/config/ui-config.dcat-ap-at.json`
 - Vokabular: `/ontoform-assets/vocabularies/file-format.json`
 
-Die eingebauten Standards (`dcat-ap-at`, `dcat-ap-3`, `geodcat`) liefern SHACL und UI-Config bereits mit; eigene Standards müssen vollständig als Assets bereitgestellt werden.
+Die eingebauten Standards (`dcat-ap-at`, `dcat-ap-at-easy`, `dcat-ap-at-application`, `dcat-ap-at-catalogue`, `dcat-ap-3`, `geodcat`, `dzg`) liefern SHACL und UI-Config bereits mit; eigene Standards müssen vollständig als Assets bereitgestellt werden.
 
 ---
 

@@ -155,7 +155,7 @@ Zeigt JSON-LD, Turtle und RDF/XML aus `RDFExporter` an; Copy-to-Clipboard und Do
 Gemeinsame Basisklasse für `FormConfigResolver` und `ViewConfigResolver`. Stellt bereit:
 
 - `loadSHACL(standard, shaclSource?)` — lädt und parst die SHACL-Shape-Datei
-- `resolveFields(standard, uiConfig, { translations })` — mergt SHACL-Felder mit UI-Config-Feldern, wendet Übersetzungen an, gibt `{ mergedFields, vocabWarnings }` zurück
+- `resolveFields(standard, uiConfig, { translations })` — mergt SHACL-Felder mit UI-Config-Feldern, wendet Übersetzungen an, gibt `{ mergedFields, vocabWarnings, prefixes }` zurück (`prefixes` sind die `@prefix`-Deklarationen des geladenen SHACL-Dokuments selbst, von `SHACLParser` erfasst — werden u. a. von `RDFExporter` benötigt, um Namespaces korrekt zu deklarieren)
 - `resolveVocabularies(fields)` — lädt alle `optionsSource`-Vokabulare parallel via `VocabularyLoader`
 
 ### FormConfigResolver.js
@@ -225,8 +225,16 @@ Ungültige Werte (scheitern am Validator) werden **stillschweigend verworfen**. 
 
 Wandelt `formData` in JSON-LD, Turtle oder RDF/XML um. Unterstützt alle Feldtypen.
 
+`toJSONLD`/`toTurtle`/`toRDFXML(formData, standard, rootClass, prefixes, fields)` nehmen zwei zusätzliche, optionale Parameter:
+
+- `prefixes` — die `@prefix`-Deklarationen des geladenen SHACL-Dokuments (aus `formConfig.prefixes`, siehe `BaseConfigResolver`/`SHACLParser` oben); werden über die generischen Default-Namespaces gelegt (Dokument-Präfixe gewinnen bei Namenskollision), damit z. B. DZGs `dzg:`/`dcatat:`-Namespaces korrekt deklariert werden, statt in jedem Format hartcodiert gepflegt zu werden müssen.
+- `fields` — die aufgelöste Feldkonfiguration (`formConfig.fields`), genutzt um numerische Werte (`field.type === "number"`) mit ihrem exakten `field.datatype` zu typisieren — top-level und in Unterfeldern von `object`/`distribution-editor`-Feldern (z. B. `dcat:byteSize` innerhalb einer Distribution).
+
+Weitere Details:
+
 - Sub-Objekte mit `rdf:type` (z. B. `dct:PeriodOfTime`): werden als typisierte Blank Nodes ausgegeben (`a dct:PeriodOfTime` in Turtle, `<dct:PeriodOfTime>` in RDF/XML, `@type` in JSON-LD)
 - Datumswerte in Sub-Objekten erhalten `^^xsd:date`-Typisierung in Turtle und RDF/XML
+- `dct:identifier` wird — zusätzlich zur Verwendung als Subject-IRI/`rdf:about` — in allen drei Formaten auch als eigene literale Property ausgegeben, immer als Literal, nie als Ressourcenverweis (auch wenn der Wert wie eine URI aussieht)
 
 ---
 
@@ -326,10 +334,12 @@ Alle Komponenten verwenden ausschließlich diese Variablen — keine hardcodiert
 
 Parst Turtle-SHACL-Shapes (via n3.js) und extrahiert Felddefinitionen:
 
-- `sh:datatype` → Feldtyp-Mapping (XSD → intern)
+- `sh:datatype` → Feldtyp-Mapping (XSD → intern). Numerische XSD-Datentypen (`xsd:integer`, `xsd:decimal`, `xsd:nonNegativeInteger`, `xsd:double`, …) werden auf `type: "number"` gemappt; das Feld behält zusätzlich seinen exakten, kompaktierten XSD-Datentyp in `field.datatype` (z. B. `"xsd:nonNegativeInteger"`), den `NumberField.vue` (für `min`/`step`), `useValidation.js` (für die Nicht-negativ-/Ganzzahl-Prüfung) und `RDFExporter.js` (für die korrekte Literal-Typisierung beim Export) auswerten (siehe `src/services/numericDatatypes.js`).
 - `sh:minCount 1` → `required: true`
 - `sh:maxCount 1` → `multiple: false`; `sh:maxCount` > 1 oder **fehlendes** `sh:maxCount` (= unbegrenzt) → `multiple: true`. Felder ohne explizite Kardinalitätsangabe sind daher standardmäßig wiederholbar (z. B. `dct:title`, `dct:description` in allen eingebauten Standards) und laufen über `RepeatableField`; UI-Config kann dies per `"multiple": false` überschreiben.
 - `sh:message` → Fehlermeldungen
+
+Die Kompaktierung von IRIs zu Präfix-Form (z. B. `http://purl.org/dc/terms/title` → `dct:title`) bevorzugt die `@prefix`-Deklarationen des jeweils geladenen SHACL-Dokuments selbst (von n3.js beim Parsen mitgeliefert) vor der hartcodierten Tabelle in `rdfUtils.js` — wichtig für Profile mit eigenen Namespaces (z. B. DZG: `dzg:`, `dcatat:`, `erh:`, `restype:`), deren Felder sonst ihren Präfix verlieren würden.
 
 #### `pv:mappingLink`
 
@@ -338,6 +348,7 @@ Eigenschafts-Shapes können `pv:mappingLink <weitere NodeShape>` referenzieren, 
 - Erster Parse-Durchlauf: `SHACLParser` liest alle `NodeShape`s in der Datei unabhängig voneinander in `rawShapes` ein.
 - Zweiter Durchlauf: Für jedes Feld mit `pv:mappingLink` wird die referenzierte `NodeShape` nachgeschlagen; ihre Felder werden als `field.subFields` an das verlinkende Feld gehängt, und der Feldtyp wird auf `object` gesetzt.
 - Die verlinkte `NodeShape` wird zusätzlich als `embedded` markiert und dadurch von `FormConfigResolver` aus der Top-Level-Feldliste ausgeschlossen — sie taucht im Formular ausschließlich als `subFields` des verlinkenden Felds auf, nicht als eigenständiges Root-Feld (siehe auch [`rootClass`](./configuration.md#rootclass) in der Konfigurationsreferenz).
+- `BaseConfigResolver.resolveFields()` überspringt beim Zusammenführen zusätzlich jede `NodeShape` ohne `sh:targetClass` — das betrifft SHACL-Logik-Hilfsshapes (z. B. `sh:or`/`sh:not`-Kompositionen für bedingte Pflichtfelder, wie sie das DZG-Profil für seine Dataproduct-Validierung verwendet), die sonst eine echte Felddefinition mit einem leeren Stub derselben ID überschreiben könnten.
 
 ---
 
@@ -444,8 +455,9 @@ Wenn keine `ui-view-config.<standard>.json` existiert, konvertiert `ViewConfigRe
 
 Regeln:
 1. Pflichtprüfung (`field.required` oder `evaluateRequiredIf(field.requiredIf, formData)`) — wenn Feld leer: Fehler, weiterer Validator wird nicht mehr ausgeführt
-2. Validator (`field.validate`) — **nur wenn Feld einen Wert hat** (leere optionale Felder sind immer gültig)
-3. Unterfelder bei `object`-Typ: rekursive Validierung
+2. Numerische Prüfung (`field.type === "number"`) — **fest eingebaut**, unabhängig von `field.validate`: gültige Zahl; zusätzlich nicht-negativ bzw. ganzzahlig, je nachdem was `field.datatype` verlangt (z. B. `xsd:nonNegativeInteger` → beides, `xsd:decimal` → keines) — nur wenn das Feld einen Wert hat
+3. Validator (`field.validate`) — **nur wenn Feld einen Wert hat** (leere optionale Felder sind immer gültig)
+4. Unterfelder bei `object`-Typ: rekursive Validierung
 
 Im Wizard-Modus wird nur die aktuelle Gruppe validiert (`groupFieldErrors(currentGroup)`), wenn „Weiter" geklickt wird.
 
@@ -557,6 +569,7 @@ Beide Komponenten rendern ihre `subFields` nicht mit einer eigenen, reduzierten 
 - `ObjectField.vue` filtert `field.subFields` nach `visible`/`visibleIf` (ausgewertet gegen das **Unterobjekt selbst**, nicht die globalen Formulardaten) und validiert sie über `validateField()` aus `useValidation.js`.
 - `DistributionForm.vue` macht dasselbe für ein einzelnes Distribution-Objekt; das Datei-Upload-Widget bleibt eine feste Zusatzkomponente oberhalb der generischen Felder.
 - `useValidation.js`s `validateField()` validiert `subFields` rekursiv für zwei Formen: ein einzelnes Unterobjekt (`field.type === 'object'`) und ein Array von Unterobjekten (`field.subFields` + Array-Wert, z. B. `distribution-editor`) — Fehler werden pro Array-Element mit `#<Index>:`-Präfix gesammelt.
+- `FieldGroup.vue` berechnet für jedes Feld `field.required || evaluateRequiredIf(field.requiredIf, props.modelValue)` in seinem **eigenen** Scope (Root-Formulardaten auf oberster Ebene, Unterobjekt eine Ebene tiefer) und reicht das Ergebnis als `parentRequired`-Prop an `object`/`distribution-editor`-Felder weiter. `ObjectField.vue` zeigt Unterfeld-Fehler nur an, wenn `parentRequired` zutrifft oder das Objekt bereits befüllt wurde (`objectHasInput`) — verhindert, dass ein bedingt nicht-erforderliches Objektfeld (z. B. `dct:temporal` bei einem DZG-Dataproduct, dessen `requiredIf` aktuell `false` ergibt) verfrüht Pflichtfeld-Fehler auf seinen unberührten Unterfeldern zeigt.
 
 ### `subFields`-Normalisierung in `SHACLParser.js`
 

@@ -162,6 +162,7 @@ Jede Gruppe entspricht einem Schritt im Wizard bzw. einem Abschnitt auf der Einz
 | Wert | Komponente | Beschreibung |
 |---|---|---|
 | `text` | `TextField` | Einzeiliger Text |
+| `number` | `NumberField` | Numerische Eingabe (`<input type="number">`); `min`/`step` und der Export-Datentyp werden aus `field.datatype` abgeleitet (z. B. `"xsd:nonNegativeInteger"` → `min="0"`, `step="1"`) |
 | `textarea` | `TextareaField` | Mehrzeiliger Text |
 | `langstring` | `LangStringField` | Sprachspezifischer Text (Sprachkürzel → Wert); mit `multiline: true` mehrzeilig (siehe unten) |
 | `uri` | `URIField` | URI-Eingabe |
@@ -710,7 +711,7 @@ UI-Config-Werte überschreiben SHACL-Werte bei Konflikten. Labels und Hints werd
 
 ## `distribution-editor` – Distributions-Liste
 
-Feldtyp für `dcat:distribution`. Rendert eine Liste von DCAT-Distribution-Objekten mit eigenem Formular (inline aufklappbar oder als Modal). Verfügbar für alle drei eingebauten Standards (`dcat-ap-at`, `geodcat`, `dcat-ap-3`), nicht auf einen einzelnen Standard beschränkt.
+Feldtyp für `dcat:distribution`. Rendert eine Liste von DCAT-Distribution-Objekten mit eigenem Formular (inline aufklappbar oder als Modal). Verfügbar für alle eingebauten Standards (`dcat-ap-at`, `geodcat`, `dcat-ap-3`, `dzg`, …), nicht auf einen einzelnen Standard beschränkt.
 
 Das Formular jeder einzelnen Distribution wird — genau wie bei `object`-Feldern — vollständig aus `subFields` generiert. Es gibt keine fest verdrahtete Feldliste; jeder Standard kann eine eigene Auswahl, Reihenfolge und Konfiguration von Distributionsfeldern definieren:
 
