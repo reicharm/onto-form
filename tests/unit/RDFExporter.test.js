@@ -78,6 +78,12 @@ describe('RDFExporter', () => {
       const doc = JSON.parse(exporter.toJSONLD({}))
       expect(doc['@context']).toBeDefined()
     })
+
+    it('also emits dct:identifier as its own literal property, in addition to using it as @id', () => {
+      const doc = JSON.parse(exporter.toJSONLD({ 'dct:identifier': 'https://example.com/ds/1' }))
+      expect(doc['@id']).toBe('https://example.com/ds/1')
+      expect(doc['dct:identifier']).toBe('https://example.com/ds/1')
+    })
   })
 
   describe('toTurtle', () => {
@@ -100,6 +106,12 @@ describe('RDFExporter', () => {
     it('uses blank node subject when no identifier', () => {
       const result = exporter.toTurtle({})
       expect(result).toContain('_:dataset')
+    })
+
+    it('also emits dct:identifier as its own literal property, in addition to using it as the subject', () => {
+      const result = exporter.toTurtle({ 'dct:identifier': 'https://example.com/ds/1' })
+      expect(result).toContain('<https://example.com/ds/1>')
+      expect(result).toContain('dct:identifier "https://example.com/ds/1"')
     })
 
     it('serializes language map as @lang literals', () => {
@@ -180,6 +192,11 @@ describe('RDFExporter', () => {
       expect(result).toContain('xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"')
       expect(result).toContain('xmlns:dcat="http://www.w3.org/ns/dcat#"')
       expect(result).toContain('xmlns:dct="http://purl.org/dc/terms/"')
+    })
+
+    it('also emits dct:identifier as its own literal property, in addition to using it as rdf:about', () => {
+      const result = exporter.toRDFXML({ 'dct:identifier': 'https://example.com/ds/1' })
+      expect(result).toContain('<dct:identifier>https://example.com/ds/1</dct:identifier>')
     })
 
     it('declares dataset as dcat:Dataset with rdf:about', () => {
