@@ -66,9 +66,9 @@ describe('SHACLParser – datatype mapping', () => {
     ['xsd:dateTime',           'date'],
     ['xsd:anyURI',             'uri'],
     ['rdf:langString',         'langstring'],
-    ['xsd:integer',            'text'],
-    ['xsd:decimal',            'text'],
-    ['xsd:nonNegativeInteger', 'text'],
+    ['xsd:integer',            'number'],
+    ['xsd:decimal',            'number'],
+    ['xsd:nonNegativeInteger', 'number'],
   ]
 
   for (const [datatype, expectedType] of cases) {
@@ -81,6 +81,16 @@ describe('SHACLParser – datatype mapping', () => {
   it('unknown datatype falls back to "text"', async () => {
     const field = await parseField(makeTTL({ datatype: 'xsd:boolean' }))
     expect(field.type).toBe('text')
+  })
+
+  it('a numeric field carries its exact xsd: datatype for validation/export', async () => {
+    const field = await parseField(makeTTL({ datatype: 'xsd:nonNegativeInteger' }))
+    expect(field.datatype).toBe('xsd:nonNegativeInteger')
+  })
+
+  it('a non-numeric field has no datatype property', async () => {
+    const field = await parseField(makeTTL({ datatype: 'xsd:string' }))
+    expect(field.datatype).toBeUndefined()
   })
 
   it('sh:nodeKind sh:IRI → type: "uri" (no datatype)', async () => {

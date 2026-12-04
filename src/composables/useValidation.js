@@ -1,5 +1,6 @@
 import { fieldValidators } from '../config/fieldValidators.js'
 import { evaluateRequiredIf } from '../config/fieldVisibility.js'
+import { isIntegerDatatype, isNonNegativeDatatype } from '../services/numericDatatypes.js'
 
 export function hasValue(value, field) {
   if (value == null) return false
@@ -40,6 +41,20 @@ export function validateField(field, value, lang, formData) {
       || (de ? 'Dieses Feld ist erforderlich.' : 'This field is required.')
     errors.push(msg)
     return errors
+  }
+
+  // Numeric fields: always enforce the exact xsd: constraint the SHACL
+  // shape declared (not just "is a number"), independent of any "validate"
+  // config — same built-in treatment as the required check above.
+  if (field.type === 'number' && hasValue(value, field)) {
+    const num = Number(value)
+    if (Number.isNaN(num)) {
+      errors.push(de ? 'Bitte eine gültige Zahl eingeben.' : 'Please enter a valid number.')
+    } else if (isNonNegativeDatatype(field.datatype) && num < 0) {
+      errors.push(de ? 'Der Wert darf nicht negativ sein.' : 'Value must not be negative.')
+    } else if (isIntegerDatatype(field.datatype) && !Number.isInteger(num)) {
+      errors.push(de ? 'Bitte eine ganze Zahl eingeben.' : 'Please enter a whole number.')
+    }
   }
 
   // Named validator from config — only if field has a value

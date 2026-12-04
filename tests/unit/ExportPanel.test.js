@@ -26,9 +26,9 @@ describe('ExportPanel rootClass', () => {
       }
     })
 
-    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dcat-ap-at-catalogue', 'dcat:Catalog', {})
-    expect(toTurtleMock).toHaveBeenCalledWith({}, 'dcat-ap-at-catalogue', 'dcat:Catalog', {})
-    expect(toRDFXMLMock).toHaveBeenCalledWith({}, 'dcat-ap-at-catalogue', 'dcat:Catalog', {})
+    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dcat-ap-at-catalogue', 'dcat:Catalog', {}, {})
+    expect(toTurtleMock).toHaveBeenCalledWith({}, 'dcat-ap-at-catalogue', 'dcat:Catalog', {}, {})
+    expect(toRDFXMLMock).toHaveBeenCalledWith({}, 'dcat-ap-at-catalogue', 'dcat:Catalog', {}, {})
   })
 
   it('defaults to dcat:Dataset when no rootClass prop is given', () => {
@@ -40,7 +40,7 @@ describe('ExportPanel rootClass', () => {
       }
     })
 
-    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dcat-ap-at', 'dcat:Dataset', {})
+    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dcat-ap-at', 'dcat:Dataset', {}, {})
   })
 })
 
@@ -57,8 +57,27 @@ describe('ExportPanel prefixes', () => {
       }
     })
 
-    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', prefixes)
-    expect(toTurtleMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', prefixes)
-    expect(toRDFXMLMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', prefixes)
+    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', prefixes, {})
+    expect(toTurtleMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', prefixes, {})
+    expect(toRDFXMLMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', prefixes, {})
+  })
+})
+
+describe('ExportPanel fields', () => {
+  it('passes the resolved field metadata through to the exporter, for numeric datatype tagging', () => {
+    const fields = { 'dcat:byteSize': { type: 'number', datatype: 'xsd:nonNegativeInteger' } }
+    mount(ExportPanel, {
+      props: {
+        formData: {},
+        standard: 'dzg',
+        rootClass: 'dcat:Dataset',
+        fields,
+        lang: 'de'
+      }
+    })
+
+    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', {}, fields)
+    expect(toTurtleMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', {}, fields)
+    expect(toRDFXMLMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', {}, fields)
   })
 })
