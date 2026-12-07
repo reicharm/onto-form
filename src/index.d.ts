@@ -77,6 +77,10 @@ export interface FormContext {
   datasetId?: string
   mode?: 'create' | 'edit'
   acceptTypes?: string[]
+  /** Explicit false hides the file-upload widget regardless of the
+   * static per-profile config.fileUpload.enabled - e.g. when this
+   * deployment hasn't configured an upload backend. */
+  fileUploadEnabled?: boolean
   [key: string]: unknown
 }
 

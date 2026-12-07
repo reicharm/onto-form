@@ -2,7 +2,7 @@
   <div class="dist-form">
 
     <!-- ── File upload widget ── -->
-    <div v-if="uploadConfig?.enabled" class="upload-section">
+    <div v-if="uploadEnabled" class="upload-section">
       <label>{{ t('dist.upload-label') }}</label>
 
       <div
@@ -142,6 +142,14 @@ const uploadError = ref('')
 // by the embedding app via context.acceptTypes (e.g. a deployment-configured
 // allow-list) - either may be omitted, meaning "any file type".
 const acceptTypes = computed(() => props.context?.acceptTypes || props.uploadConfig?.acceptTypes || null)
+
+// context.fileUploadEnabled lets the embedding app hide the widget at
+// runtime (e.g. no upload backend configured for this deployment) without
+// editing the static per-profile config.enabled - explicit false always
+// wins, otherwise falls back to the static config.
+const uploadEnabled = computed(() =>
+  props.context?.fileUploadEnabled === false ? false : !!props.uploadConfig?.enabled,
+)
 
 function onFileChange(e) {
   const file = e.target.files?.[0]

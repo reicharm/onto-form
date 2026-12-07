@@ -94,6 +94,42 @@ describe('DistributionForm — upload context', () => {
   })
 })
 
+describe('DistributionForm — runtime enable/disable', () => {
+  it('shows the upload widget when the static config enables it', () => {
+    const w = mount(DistributionForm, {
+      props: { field: FIELD, modelValue: {}, lang: 'de', uploadConfig: { enabled: true } },
+    })
+    expect(w.find('.upload-section').exists()).toBe(true)
+  })
+
+  it('hides the widget when the static config does not enable it', () => {
+    const w = mount(DistributionForm, {
+      props: { field: FIELD, modelValue: {}, lang: 'de', uploadConfig: { enabled: false } },
+    })
+    expect(w.find('.upload-section').exists()).toBe(false)
+  })
+
+  it('context.fileUploadEnabled: false hides the widget even though the static config enables it', () => {
+    const w = mount(DistributionForm, {
+      props: {
+        field: FIELD,
+        modelValue: {},
+        lang: 'de',
+        uploadConfig: { enabled: true },
+        context: { fileUploadEnabled: false }
+      },
+    })
+    expect(w.find('.upload-section').exists()).toBe(false)
+  })
+
+  it('omitting context.fileUploadEnabled falls back to the static config', () => {
+    const w = mount(DistributionForm, {
+      props: { field: FIELD, modelValue: {}, lang: 'de', uploadConfig: { enabled: true }, context: { catalogId: 'cat-1' } },
+    })
+    expect(w.find('.upload-section').exists()).toBe(true)
+  })
+})
+
 describe('DistributionForm — accepted file types', () => {
   it('rejects a file whose extension is not in context.acceptTypes without calling the handler', async () => {
     const handler = vi.fn()
