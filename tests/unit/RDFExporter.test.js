@@ -335,4 +335,86 @@ describe('RDFExporter', () => {
       expect(() => exporter.toJSONLD({ 'dcat:byteSize': 1024 })).not.toThrow()
     })
   })
+  describe('sub-objects are serialized recursively, like top-level fields', () => {
+    const fields = {
+      'dcat:distribution': {
+        type: 'distribution-editor',
+        subFields: [
+          { id: 'dcat:byteSize', type: 'number', datatype: 'xsd:nonNegativeInteger' },
+          {
+            id: 'dcat:accessService',
+            type: 'object',
+            subFields: [{ id: 'dcat:byteSize', type: 'number', datatype: 'xsd:nonNegativeInteger' }]
+          }
+        ]
+      }
+    }
+    const dist = {
+      'dcat:byteSize': 0,
+      'dcatap:applicableLegislation': ['https://a.org/x', 'https://b.org/y'],
+      'dct:title': { de: 'Titel', en: 'Title' },
+      'dcat:accessService': {
+        'rdf:type': 'dcat:DataService',
+        'dcat:endpointURL': 'https://svc.org/e',
+        'dcat:byteSize': 7
+      }
+    }
+    const fd = { 'dcat:distribution': [dist] }
+
+    it('keeps the valid value 0 in a sub-field (Turtle, RDF/XML, JSON-LD)', () => {
+      expect(exporter.toTurtle(fd, 's', 'dcat:Dataset', {}, fields))
+        .toContain('dcat:byteSize "0"^^xsd:nonNegativeInteger')
+      expect(exporter.toRDFXML(fd, 's', 'dcat:Dataset', {}, fields))
+        .toContain('<dcat:byteSize rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">0</dcat:byteSize>')
+      const doc = JSON.parse(exporter.toJSONLD(fd, 's', 'dcat:Dataset', {}, fields))
+      expect(doc['dcat:distribution']['dcat:byteSize']).toEqual({ '@value': '0', '@type': 'xsd:nonNegativeInteger' })
+    })
+
+    it('exports a multiple:true sub-field as separate values, not one comma-joined literal', () => {
+      const ttl = exporter.toTurtle(fd, 's', 'dcat:Dataset', {}, fields)
+      expect(ttl).toContain('dcatap:applicableLegislation <https://a.org/x>, <https://b.org/y>')
+      expect(ttl).not.toContain('a.org/x,https')
+      const xml = exporter.toRDFXML(fd, 's', 'dcat:Dataset', {}, fields)
+      expect(xml).toContain('<dcatap:applicableLegislation rdf:resource="https://a.org/x"/>')
+      expect(xml).toContain('<dcatap:applicableLegislation rdf:resource="https://b.org/y"/>')
+      const doc = JSON.parse(exporter.toJSONLD(fd, 's', 'dcat:Dataset', {}, fields))
+      expect(doc['dcat:distribution']['dcatap:applicableLegislation']).toEqual([{ '@id': 'https://a.org/x' }, { '@id': 'https://b.org/y' }])
+    })
+
+    it('exports a langstring sub-field as language-tagged literals, not "[object Object]"', () => {
+      const ttl = exporter.toTurtle(fd, 's', 'dcat:Dataset', {}, fields)
+      expect(ttl).toContain('dct:title "Titel"@de, "Title"@en')
+      expect(ttl).not.toContain('[object Object]')
+      const xml = exporter.toRDFXML(fd, 's', 'dcat:Dataset', {}, fields)
+      expect(xml).toContain('<dct:title xml:lang="de">Titel</dct:title>')
+      expect(xml).not.toContain('[object Object]')
+      const doc = JSON.parse(exporter.toJSONLD(fd, 's', 'dcat:Dataset', {}, fields))
+      expect(doc['dcat:distribution']['dct:title']).toEqual({ de: 'Titel', en: 'Title' })
+    })
+
+    it('exports a nested object sub-field as a nested blank node, with @type and typed numbers', () => {
+      const ttl = exporter.toTurtle(fd, 's', 'dcat:Dataset', {}, fields)
+      expect(ttl).toContain('dcat:accessService [')
+      expect(ttl).toContain('a dcat:DataService')
+      expect(ttl).toContain('dcat:endpointURL <https://svc.org/e>')
+      expect(ttl).toContain('dcat:byteSize "7"^^xsd:nonNegativeInteger')
+      expect(ttl).not.toContain('[object Object]')
+      const xml = exporter.toRDFXML(fd, 's', 'dcat:Dataset', {}, fields)
+      expect(xml).toContain('<dcat:DataService>')
+      expect(xml).toContain('<dcat:endpointURL rdf:resource="https://svc.org/e"/>')
+      const doc = JSON.parse(exporter.toJSONLD(fd, 's', 'dcat:Dataset', {}, fields))
+      const svc = doc['dcat:distribution']['dcat:accessService']
+      expect(svc['@type']).toBe('dcat:DataService')
+      expect(svc['rdf:type']).toBeUndefined()
+      expect(svc['dcat:endpointURL']).toEqual({ '@id': 'https://svc.org/e' })
+      expect(svc['dcat:byteSize']).toEqual({ '@value': '7', '@type': 'xsd:nonNegativeInteger' })
+    })
+
+    it('omits a sub-object that has no non-empty properties', () => {
+      const empty = { 'dcat:distribution': [{ 'dcat:byteSize': '', 'dct:title': { de: '', en: '' } }] }
+      expect(exporter.toTurtle(empty)).not.toContain('dcat:distribution')
+      expect(exporter.toRDFXML(empty)).not.toContain('dcat:distribution')
+      expect(JSON.parse(exporter.toJSONLD(empty))['dcat:distribution']).toBeUndefined()
+    })
+  })
 })
