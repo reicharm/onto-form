@@ -17,6 +17,7 @@
           :modelValue="displayValue(field)"
           :showErrors="(field.type === 'object' || field.type === 'distribution-editor') ? showErrors : undefined"
           :parentRequired="(field.type === 'object' || field.type === 'distribution-editor') ? isRequired(field) : undefined"
+          :context="field.type === 'distribution-editor' ? context : undefined"
           @update:modelValue="updateField(field, $event)"
         />
         <div v-if="field.transform && displayValue(field)" class="transform-preview">
@@ -46,6 +47,7 @@ const props = defineProps({
   fieldErrors: { type: Object, default: () => ({}) },
   showErrors: { type: Boolean, default: true },
   fieldComponent: { type: Function, required: true },
+  context: { type: Object, default: null },
 })
 
 const emit = defineEmits(['update:modelValue'])

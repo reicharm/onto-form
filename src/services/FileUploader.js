@@ -51,11 +51,16 @@
  *
  * Config object shape (fileUpload field in UI config):
  * {
- *   uploadUrl:        string   — required; API endpoint (may contain {filename})
+ *   uploadUrl:        string   — required unless a custom upload handler is
+ *                              registered (see below); API endpoint (may
+ *                              contain {filename})
  *   method:          string   — "POST" (default) or "PUT"
  *   formField:       string   — form-data field name for POST (default "file")
  *   responseType:    string   — "text" (default) or "json"
  *   responseUrlField:string   — JSON field path for the URL (default "url")
+ *   acceptTypes:     string[] — file extensions (e.g. [".pdf", ".csv"]) the
+ *                              drop-zone accepts; unset allows any file.
+ *                              Overridable per-upload via context.acceptTypes.
  *   headers:         object   — static additional request headers (optional)
  *   auth: {
  *     type:          string   — informational: "bearer"|"apikey"|"basic"|"oauth2cc"
@@ -63,10 +68,42 @@
  *                              embedding application about what the API expects.
  *   }
  * }
+ *
+ * ## Custom upload handler (full request/response override)
+ *
+ * Some backends (e.g. one that scopes uploads to a catalog/dataset via a
+ * dynamic query parameter, or that re-uploads to a different endpoint when
+ * replacing a file already stored there) don't fit the single declarative
+ * config above. Register a handler to take over the entire request —
+ * building the URL, choosing POST/PUT, parsing the response — while still
+ * reusing OntoForm's drop-zone UI and the auth-provider hook for headers
+ * (the handler receives the same `context` the embedding app passed to
+ * MetadataForm, so it can read catalogId/datasetId/mode etc. itself; it is
+ * responsible for its own auth headers since it doesn't go through fetch()
+ * below at all):
+ *
+ *   FileUploader.setUploadHandler(async (file, config, context) => {
+ *     const existing = context?.existingAccessUrl
+ *     const method = existing ? 'PUT' : 'POST'
+ *     const url = existing
+ *       ? `${myApi}data/${extractFileId(existing)}?catalog=${context.catalogId}`
+ *       : `${myApi}data?catalog=${context.catalogId}`
+ *     const form = new FormData()
+ *     form.append('file', file)
+ *     const res = await fetch(url, { method, headers: await myAuthHeaders(), body: form })
+ *     const { result } = await res.json()
+ *     return `${myApi}${result.location.split('/').slice(1).join('/')}`
+ *   })
+ *
+ *   // Remove the handler (back to the built-in declarative behavior)
+ *   FileUploader.setUploadHandler(null)
  */
 
 /** @type {((config: object) => Promise<Record<string,string>>) | null} */
 let _authProvider = null
+
+/** @type {((file: File, config: object, context: object | null) => Promise<string>) | null} */
+let _uploadHandler = null
 
 export class FileUploader {
   /**
@@ -80,11 +117,29 @@ export class FileUploader {
   }
 
   /**
+   * Registers a global async function that fully replaces the built-in
+   * upload request/response logic (see the "Custom upload handler" section
+   * of this file's doc comment). Pass null to restore the default behavior.
+   *
+   * @param {((file: File, config: object, context: object | null) => Promise<string>) | null} handlerFn
+   */
+  static setUploadHandler(handlerFn) {
+    _uploadHandler = handlerFn ?? null
+  }
+
+  /**
    * @param {File} file
    * @param {object} config — fileUpload config block from the field definition
+   * @param {object | null} [context] — embedding-app context passed down
+   *   from MetadataForm (e.g. { catalogId, datasetId, mode }), plus
+   *   `existingAccessUrl` (the distribution's current dcat:accessURL, added
+   *   by DistributionForm) — forwarded as-is to a registered upload handler;
+   *   ignored by the built-in behavior below.
    * @returns {Promise<string>} download URL returned by the API
    */
-  async upload(file, config) {
+  async upload(file, config, context = null) {
+    if (_uploadHandler) return _uploadHandler(file, config, context)
+
     if (!config?.uploadUrl) throw new Error('fileUpload.uploadUrl is not configured')
 
     const url = config.uploadUrl.replace('{filename}', encodeURIComponent(file.name))

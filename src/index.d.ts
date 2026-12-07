@@ -54,15 +54,34 @@ export interface SubFieldConfig {
 
 /** File upload configuration block */
 export interface FileUploadConfig {
-  uploadUrl: string
+  /** Required unless a custom upload handler is registered (FileUploader.setUploadHandler). */
+  uploadUrl?: string
   method?: 'POST' | 'PUT'
   formField?: string
   responseType?: 'text' | 'json'
   responseUrlField?: string
+  /** File extensions (e.g. [".pdf", ".csv"]) the drop-zone accepts. Unset allows any file. */
+  acceptTypes?: string[]
   headers?: Record<string, string>
   auth?: {
     type?: 'bearer' | 'apikey' | 'basic' | 'oauth2cc' | string
   }
+}
+
+/** Embedding-app context passed to MetadataForm and forwarded down to the
+ * file-upload handler (see FileUploader.setUploadHandler). Opaque to
+ * OntoForm itself - shape is whatever the embedding app and its handler
+ * agree on (catalogId/datasetId/mode are the common case). */
+export interface FormContext {
+  catalogId?: string
+  datasetId?: string
+  mode?: 'create' | 'edit'
+  acceptTypes?: string[]
+  /** Explicit false hides the file-upload widget regardless of the
+   * static per-profile config.fileUpload.enabled - e.g. when this
+   * deployment hasn't configured an upload backend. */
+  fileUploadEnabled?: boolean
+  [key: string]: unknown
 }
 
 /** A single field definition after SHACL + UI config merge */
@@ -205,7 +224,10 @@ export declare class FileUploader {
   static setAuthProvider(
     providerFn: ((config: FileUploadConfig) => Promise<Record<string, string>>) | null
   ): void
-  upload(file: File, config: FileUploadConfig): Promise<string>
+  static setUploadHandler(
+    handlerFn: ((file: File, config: FileUploadConfig, context: FormContext | null) => Promise<string>) | null
+  ): void
+  upload(file: File, config: FileUploadConfig, context?: FormContext | null): Promise<string>
 }
 
 // ── Configuration functions ────────────────────────────────────────────────────
@@ -262,6 +284,9 @@ export declare const MetadataForm: DefineComponent<
     modelValue?: FormData
     wizard?: boolean
     labels?: LabelOverrides
+    /** Opaque embedding-app context, forwarded to distribution-editor fields'
+     * file-upload handler - see FileUploadConfig/FileUploader.setUploadHandler. */
+    context?: FormContext | null
   },
   {},
   {},
@@ -356,6 +381,7 @@ export declare const DistributionModal: DefineComponent<
     formatOptions?: VocabOption[]
     availabilityOptions?: VocabOption[]
     uploadConfig?: FileUploadConfig | null
+    context?: FormContext | null
   },
   {},
   {},

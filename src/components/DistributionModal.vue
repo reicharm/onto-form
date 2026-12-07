@@ -16,6 +16,7 @@
         :modelValue="draft"
         :lang="lang"
         :uploadConfig="uploadConfig"
+        :context="context"
         @update:modelValue="draft = $event"
       />
     </div>
@@ -50,7 +51,8 @@ const props = defineProps({
   modelValue: { type: Object, default: () => ({}) },
   lang: String,
   show: Boolean,
-  uploadConfig: { type: Object, default: null }
+  uploadConfig: { type: Object, default: null },
+  context: { type: Object, default: null }
 })
 
 const emit = defineEmits(['save', 'cancel'])

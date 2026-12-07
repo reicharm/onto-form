@@ -57,6 +57,7 @@
               :lang="lang"
               :uploadConfig="uploadConfig"
               :showErrors="showErrors"
+              :context="context"
               @update:modelValue="updateDist(idx, $event)"
             />
           </div>
@@ -111,6 +112,7 @@
       :modelValue="editingDraft"
       :lang="lang"
       :uploadConfig="uploadConfig"
+      :context="context"
       @save="onModalSave"
       @cancel="editingDraft = null"
     />
@@ -128,7 +130,8 @@ const props = defineProps({
   field: Object,
   lang: String,
   modelValue: { type: Array, default: () => [] },
-  showErrors: { type: Boolean, default: true }
+  showErrors: { type: Boolean, default: true },
+  context: { type: Object, default: null }
 })
 
 const { t } = useTranslations()

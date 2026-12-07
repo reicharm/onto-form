@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { FileUploader } from '../../src/services/FileUploader.js'
 
-// Always reset the auth provider between tests
+// Always reset the auth provider and upload handler between tests
 afterEach(() => {
   FileUploader.setAuthProvider(null)
+  FileUploader.setUploadHandler(null)
 })
 
 function makeFile(name = 'test.csv', type = 'text/csv', content = 'a,b') {
@@ -153,6 +154,41 @@ describe('FileUploader', () => {
       await uploader.upload(makeFile(), { uploadUrl: 'https://api.example.com/upload', responseType: 'text' })
       const [, opts] = global.fetch.mock.calls[0]
       expect(opts.headers['Authorization']).toBeUndefined()
+    })
+  })
+
+  describe('upload handler override', () => {
+    it('delegates entirely to the registered handler, bypassing fetch', async () => {
+      global.fetch = vi.fn()
+      const handler = vi.fn().mockResolvedValue('https://custom.example.com/result.csv')
+      FileUploader.setUploadHandler(handler)
+      const config = { uploadUrl: 'https://api.example.com/upload' }
+      const context = { catalogId: 'cat-1' }
+      const url = await uploader.upload(makeFile(), config, context)
+      expect(url).toBe('https://custom.example.com/result.csv')
+      expect(handler).toHaveBeenCalledWith(expect.any(File), config, context)
+      expect(global.fetch).not.toHaveBeenCalled()
+    })
+
+    it('does not require config.uploadUrl when a handler is registered', async () => {
+      FileUploader.setUploadHandler(async () => 'https://custom.example.com/f.csv')
+      const url = await uploader.upload(makeFile(), {})
+      expect(url).toBe('https://custom.example.com/f.csv')
+    })
+
+    it('passes null context through when the caller omits it', async () => {
+      const handler = vi.fn().mockResolvedValue('https://custom.example.com/f.csv')
+      FileUploader.setUploadHandler(handler)
+      await uploader.upload(makeFile(), { uploadUrl: 'https://api.example.com/upload' })
+      expect(handler).toHaveBeenCalledWith(expect.any(File), expect.anything(), null)
+    })
+
+    it('restores the built-in behavior when the handler is removed with null', async () => {
+      FileUploader.setUploadHandler(async () => 'https://custom.example.com/f.csv')
+      FileUploader.setUploadHandler(null)
+      global.fetch = mockFetch(200, 'https://example.com/f.csv')
+      const url = await uploader.upload(makeFile(), { uploadUrl: 'https://api.example.com/upload', responseType: 'text' })
+      expect(url).toBe('https://example.com/f.csv')
     })
   })
 
