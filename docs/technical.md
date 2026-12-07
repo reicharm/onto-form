@@ -230,6 +230,8 @@ Wandelt `formData` in JSON-LD, Turtle oder RDF/XML um. Unterstützt alle Feldtyp
 - `prefixes` — die `@prefix`-Deklarationen des geladenen SHACL-Dokuments (aus `formConfig.prefixes`, siehe `BaseConfigResolver`/`SHACLParser` oben); werden über die generischen Default-Namespaces gelegt (Dokument-Präfixe gewinnen bei Namenskollision), damit z. B. DZGs `dzg:`/`dcatat:`-Namespaces korrekt deklariert werden, statt in jedem Format hartcodiert gepflegt zu werden müssen.
 - `fields` — die aufgelöste Feldkonfiguration (`formConfig.fields`), genutzt um numerische Werte (`field.type === "number"`) mit ihrem exakten `field.datatype` zu typisieren — top-level und in Unterfeldern von `object`/`distribution-editor`-Feldern (z. B. `dcat:byteSize` innerhalb einer Distribution).
 
+Intern wird `formData` einmal **rekursiv** in ein formatneutrales Zwischenmodell (Literal / IRI / Blank Node mit Properties) überführt; JSON-LD, Turtle und RDF/XML sind nur noch dünne Serialisierer darüber. Top-Level-Felder und Unterobjekte beliebiger Tiefe laufen durch denselben Code — mehrwertige Unterfelder werden als einzelne Werte ausgegeben, `langstring`-Unterfelder als sprachgetaggte Literale, verschachtelte `object`-Unterfelder als verschachtelte Blank Nodes, und der gültige Wert `0` geht nicht verloren (die Lookup-Kette über `field.subFields` liefert auf jeder Ebene den numerischen Datentyp). Unterobjekte ohne einen einzigen befüllten Wert werden komplett weggelassen.
+
 Weitere Details:
 
 - Sub-Objekte mit `rdf:type` (z. B. `dct:PeriodOfTime`): werden als typisierte Blank Nodes ausgegeben (`a dct:PeriodOfTime` in Turtle, `<dct:PeriodOfTime>` in RDF/XML, `@type` in JSON-LD)

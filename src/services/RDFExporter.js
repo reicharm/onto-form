@@ -29,19 +29,161 @@ function mergePrefixes(base, docPrefixes) {
   return { ...base, ...(docPrefixes || {}) }
 }
 
-// Resolved field metadata (the same `fields` map MetadataForm/App.vue already
-// hold, including subFields) lets the exporter tag a numeric value with the
-// exact xsd: datatype the SHACL shape declared (e.g. dcat:byteSize as
-// xsd:nonNegativeInteger), rather than exporting it as an untyped string
-// literal that wouldn't satisfy the shape's sh:datatype constraint.
-function numericDatatype(fields, key) {
-  const field = fields?.[key]
+const GEO_NS = 'http://www.opengis.net/ont/geosparql#'
+const GEO_WKT = 'geo:wktLiteral'
+
+// ── Intermediate model ────────────────────────────────────────────────────────
+// formData is converted once, recursively, into a format-neutral tree of
+//   { kind: 'literal', value, lang?, datatype? }   (datatype is compact: xsd:date, geo:wktLiteral, …)
+//   { kind: 'iri', value }
+//   { kind: 'bnode', type?, props: [{ pred, objs: [node, …] }] }
+// Top-level fields and sub-objects (at any depth) go through the exact same
+// code, so arrays, language maps, nested objects, numeric typing and the
+// falsy-but-valid value 0 behave identically everywhere. The three
+// serializers below are thin views over this tree.
+
+function literal(value, extra = {}) {
+  return { kind: 'literal', value: String(value), ...extra }
+}
+
+// The resolved field config (formConfig.fields, with nested subFields) tells
+// us the exact xsd: datatype a numeric field must be exported with.
+function numericDatatype(field) {
   return field?.type === 'number' ? (field.datatype || 'xsd:decimal') : null
 }
 
-function numericSubFieldDatatype(fields, parentKey, subKey) {
-  const subField = fields?.[parentKey]?.subFields?.find(sf => sf.id === subKey)
-  return subField?.type === 'number' ? (subField.datatype || 'xsd:decimal') : null
+function subFieldOf(field, key) {
+  return field?.subFields?.find(sf => sf.id === key)
+}
+
+function buildObjects(key, value, field, ctx = {}) {
+  if (value == null || value === '') return []
+
+  if (Array.isArray(value)) {
+    return value.flatMap(item => buildObjects(key, item, field, { ...ctx, arrayItem: true }))
+  }
+
+  if (typeof value === 'object') {
+    // Repeatable langstring item { value, lang }
+    if ('value' in value) return value.value ? [literal(value.value, { lang: value.lang })] : []
+
+    // Sub-object → blank node (recursive)
+    if (isSubObject(value)) {
+      const props = []
+      for (const [subKey, subVal] of Object.entries(value)) {
+        if (!subKey.includes(':') || subKey === 'rdf:type') continue
+        const objs = buildObjects(subKey, subVal, subFieldOf(field, subKey), { nested: true })
+        if (objs.length) props.push({ pred: subKey, objs })
+      }
+      if (!props.length) return []
+      const type = value['rdf:type'] || (ctx.arrayItem && !ctx.nested ? 'dcat:Distribution' : undefined)
+      return [{ kind: 'bnode', type, props }]
+    }
+
+    // Language map { de: '…', en: '…' }
+    return Object.entries(value).filter(([, v]) => v).map(([lang, v]) => literal(v, { lang }))
+  }
+
+  const text = String(value)
+  if (ctx.forceLiteral) return [literal(text)]
+  const numeric = numericDatatype(field)
+  if (numeric) return [literal(text, { datatype: numeric })]
+  if (isURI(value)) return [{ kind: 'iri', value: text }]
+  if (isDate(value)) return [literal(text, { datatype: 'xsd:date' })]
+  if (isWKT(value)) return [literal(text, { datatype: GEO_WKT })]
+  return [literal(text)]
+}
+
+function buildProps(formData, fields) {
+  const props = []
+  for (const [key, value] of Object.entries(formData || {})) {
+    if (key === '@id') continue
+    // dct:identifier doubles as the subject IRI / rdf:about / @id, but DCAT-AP
+    // also wants it as its own literal — always a literal, never a resource
+    // reference, even when its value looks like a URI.
+    const objs = buildObjects(key, value, fields?.[key], { forceLiteral: key === 'dct:identifier' })
+    if (objs.length) props.push({ pred: key, objs })
+  }
+  return props
+}
+
+function expandDatatype(compact) {
+  return expandXsdDatatype(compact).replace(/^geo:/, GEO_NS)
+}
+
+// ── JSON-LD view ──────────────────────────────────────────────────────────────
+
+function jsonValue(key, node) {
+  if (node.kind === 'iri') return { '@id': node.value }
+  if (node.kind === 'literal') {
+    if (node.lang) return { '@value': node.value, '@language': node.lang }
+    if (node.datatype) {
+      // The static context already coerces this term to the datatype.
+      if (CONTEXT[key]?.['@type'] === node.datatype) return node.value
+      const type = node.datatype.startsWith('geo:') ? expandDatatype(node.datatype) : node.datatype
+      return { '@value': node.value, '@type': type }
+    }
+    return node.value
+  }
+  const out = {}
+  if (node.type) out['@type'] = node.type
+  return Object.assign(out, jsonProps(node.props))
+}
+
+function jsonProps(props) {
+  const out = {}
+  for (const { pred, objs } of props) {
+    if (CONTEXT[pred]?.['@container'] === '@language') {
+      const map = {}
+      for (const o of objs) {
+        if (o.kind !== 'literal' || o.datatype) continue
+        const lang = o.lang || '@none'
+        map[lang] = lang in map ? [].concat(map[lang], o.value) : o.value
+      }
+      if (Object.keys(map).length) out[pred] = map
+      continue
+    }
+    const values = objs.map(o => jsonValue(pred, o))
+    out[pred] = values.length === 1 ? values[0] : values
+  }
+  return out
+}
+
+// ── Turtle view ───────────────────────────────────────────────────────────────
+
+function ttlObject(node, indent) {
+  if (node.kind === 'iri') return `<${node.value}>`
+  if (node.kind === 'literal') {
+    const text = `"${escapeTurtle(node.value)}"`
+    if (node.lang) return `${text}@${node.lang}`
+    if (node.datatype) return `${text}^^${node.datatype}`
+    return text
+  }
+  const lines = []
+  if (node.type) lines.push(`a ${node.type}`)
+  for (const { pred, objs } of node.props) {
+    lines.push(`${pred} ${objs.map(o => ttlObject(o, indent + 4)).join(', ')}`)
+  }
+  const pad = ' '.repeat(indent + 4)
+  const body = lines.map((l, i) => pad + l + (i < lines.length - 1 ? ' ;' : '')).join('\n')
+  return `[\n${body}\n${' '.repeat(indent)}]`
+}
+
+// ── RDF/XML view ──────────────────────────────────────────────────────────────
+
+function xmlProperty(pred, node, indent) {
+  const pad = ' '.repeat(indent)
+  if (node.kind === 'iri') return `${pad}<${pred} rdf:resource="${escapeXML(node.value)}"/>`
+  if (node.kind === 'literal') {
+    const attr = node.lang ? ` xml:lang="${node.lang}"`
+      : node.datatype ? ` rdf:datatype="${expandDatatype(node.datatype)}"` : ''
+    return `${pad}<${pred}${attr}>${escapeXML(node.value)}</${pred}>`
+  }
+  const tag = node.type || 'rdf:Description'
+  const inner = node.props
+    .flatMap(p => p.objs.map(o => xmlProperty(p.pred, o, indent + 4)))
+    .join('\n')
+  return `${pad}<${pred}>\n${pad}  <${tag}>\n${inner}\n${pad}  </${tag}>\n${pad}</${pred}>`
 }
 
 export class RDFExporter {
@@ -53,60 +195,9 @@ export class RDFExporter {
     const doc = {
       '@context': context,
       '@type': rootClass,
-      '@id': formData['dct:identifier'] || `_:dataset_${Date.now()}`
+      '@id': formData['dct:identifier'] || `_:dataset_${Date.now()}`,
+      ...jsonProps(buildProps(formData, fields))
     }
-
-    for (const [key, value] of Object.entries(formData || {})) {
-      if (value == null || value === '' || key === '@id') continue
-
-      if (Array.isArray(value)) {
-        // Repeatable field: array of { value, lang }, plain strings, or sub-objects
-        const items = value.flatMap(item => {
-          if (item && typeof item === 'object' && 'value' in item) {
-            return item.value ? [{ '@value': item.value, '@language': item.lang }] : []
-          }
-          if (isSubObject(item)) {
-            // Distribution or other sub-object: emit as typed blank node
-            const rdfType = item['rdf:type'] || 'dcat:Distribution'
-            const node = { '@type': rdfType }
-            for (const [subKey, subVal] of Object.entries(item)) {
-              if (!subKey.includes(':') || subKey === 'rdf:type') continue
-              if (!subVal) continue
-              const subDatatype = numericSubFieldDatatype(fields, key, subKey)
-              if (subDatatype) node[subKey] = { '@value': String(subVal), '@type': subDatatype }
-              else if (isURI(subVal)) node[subKey] = { '@id': subVal }
-              else if (isWKT(subVal)) node[subKey] = { '@value': subVal, '@type': 'http://www.opengis.net/ont/geosparql#wktLiteral' }
-              else node[subKey] = subVal
-            }
-            return Object.keys(node).length > 1 ? [node] : []
-          }
-          return item ? [item] : []
-        })
-        if (items.length > 0) doc[key] = items.length === 1 ? items[0] : items
-      } else if (isSubObject(value)) {
-        // Sub-object → blank node
-        const node = {}
-        if (value['rdf:type']) node['@type'] = value['rdf:type']
-        for (const [subKey, subVal] of Object.entries(value)) {
-          if (!subKey.includes(':') || subKey === 'rdf:type') continue
-          if (!subVal) continue
-          const subDatatype = numericSubFieldDatatype(fields, key, subKey)
-          if (subDatatype) node[subKey] = { '@value': String(subVal), '@type': subDatatype }
-          else if (isURI(subVal)) node[subKey] = { '@id': subVal }
-          else if (isWKT(subVal)) node[subKey] = { '@value': subVal, '@type': 'http://www.opengis.net/ont/geosparql#wktLiteral' }
-          else node[subKey] = subVal
-        }
-        if (Object.keys(node).length > 0) doc[key] = node
-      } else if (typeof value === 'object') {
-        // Language map { de: '...', en: '...' }
-        const nonEmpty = Object.fromEntries(Object.entries(value).filter(([, v]) => v))
-        if (Object.keys(nonEmpty).length > 0) doc[key] = nonEmpty
-      } else {
-        const datatype = numericDatatype(fields, key)
-        doc[key] = datatype ? { '@value': String(value), '@type': datatype } : value
-      }
-    }
-
     return JSON.stringify(doc, null, 2)
   }
 
@@ -129,86 +220,8 @@ export class RDFExporter {
     const id = formData['dct:identifier']
     const aboutAttr = id && isURI(id) ? ` rdf:about="${escapeXML(id)}"` : ''
 
-    const lines = []
-
-    for (const [key, value] of Object.entries(formData || {})) {
-      if (value == null || value === '') continue
-
-      // dct:identifier doubles as the resource's rdf:about above, but DCAT-AP
-      // also expects it as its own literal property — always a literal,
-      // never a resource reference, even when its value looks like a URI.
-      if (key === 'dct:identifier') {
-        lines.push(`    <${key}>${escapeXML(String(value))}</${key}>`)
-        continue
-      }
-
-      if (Array.isArray(value)) {
-        for (const item of value) {
-          if (!item) continue
-          if (typeof item === 'object' && 'value' in item) {
-            // langstring item {value, lang}
-            if (item.value) lines.push(`    <${key} xml:lang="${item.lang}">${escapeXML(item.value)}</${key}>`)
-          } else if (isSubObject(item)) {
-            // distribution or other sub-object in an array → typed blank node
-            const rdfType = item['rdf:type'] || 'dcat:Distribution'
-            const subLines = []
-            for (const [subKey, subVal] of Object.entries(item)) {
-              if (!subKey.includes(':') || subKey === 'rdf:type') continue
-              if (!subVal) continue
-              const subDatatype = numericSubFieldDatatype(fields, key, subKey)
-              if (subDatatype) subLines.push(`        <${subKey} rdf:datatype="${expandXsdDatatype(subDatatype)}">${escapeXML(String(subVal))}</${subKey}>`)
-              else if (isURI(subVal)) subLines.push(`        <${subKey} rdf:resource="${escapeXML(subVal)}"/>`)
-              else if (isDate(subVal)) subLines.push(`        <${subKey} rdf:datatype="http://www.w3.org/2001/XMLSchema#date">${escapeXML(subVal)}</${subKey}>`)
-              else if (isWKT(subVal)) subLines.push(`        <${subKey} rdf:datatype="http://www.opengis.net/ont/geosparql#wktLiteral">${escapeXML(String(subVal))}</${subKey}>`)
-              else subLines.push(`        <${subKey}>${escapeXML(String(subVal))}</${subKey}>`)
-            }
-            if (subLines.length > 0) {
-              lines.push(`    <${key}>\n      <${rdfType}>\n${subLines.join('\n')}\n      </${rdfType}>\n    </${key}>`)
-            }
-          } else if (numericDatatype(fields, key)) {
-            lines.push(`    <${key} rdf:datatype="${expandXsdDatatype(numericDatatype(fields, key))}">${escapeXML(String(item))}</${key}>`)
-          } else if (isURI(item)) {
-            lines.push(`    <${key} rdf:resource="${escapeXML(item)}"/>`)
-          } else if (item) {
-            lines.push(`    <${key}>${escapeXML(String(item))}</${key}>`)
-          }
-        }
-      } else if (isSubObject(value)) {
-        const subLines = []
-        const rdfType = value['rdf:type']
-        const openTag = rdfType
-          ? `      <${rdfType}>`
-          : '      <rdf:Description>'
-        const closeTag = rdfType ? `      </${rdfType}>` : '      </rdf:Description>'
-        for (const [subKey, subVal] of Object.entries(value)) {
-          if (!subKey.includes(':') || subKey === 'rdf:type') continue
-          if (!subVal) continue
-          const subDatatype = numericSubFieldDatatype(fields, key, subKey)
-          if (subDatatype) subLines.push(`        <${subKey} rdf:datatype="${expandXsdDatatype(subDatatype)}">${escapeXML(String(subVal))}</${subKey}>`)
-          else if (isURI(subVal)) subLines.push(`        <${subKey} rdf:resource="${escapeXML(subVal)}"/>`)
-          else if (isDate(subVal)) subLines.push(`        <${subKey} rdf:datatype="http://www.w3.org/2001/XMLSchema#date">${escapeXML(subVal)}</${subKey}>`)
-          else if (isWKT(subVal)) subLines.push(`        <${subKey} rdf:datatype="http://www.opengis.net/ont/geosparql#wktLiteral">${escapeXML(String(subVal))}</${subKey}>`)
-          else subLines.push(`        <${subKey}>${escapeXML(String(subVal))}</${subKey}>`)
-        }
-        if (subLines.length > 0) {
-          lines.push(`    <${key}>\n${openTag}\n${subLines.join('\n')}\n${closeTag}\n    </${key}>`)
-        }
-      } else if (typeof value === 'object') {
-        for (const [lang, v] of Object.entries(value)) {
-          if (v) lines.push(`    <${key} xml:lang="${lang}">${escapeXML(v)}</${key}>`)
-        }
-      } else if (numericDatatype(fields, key)) {
-        lines.push(`    <${key} rdf:datatype="${expandXsdDatatype(numericDatatype(fields, key))}">${escapeXML(String(value))}</${key}>`)
-      } else if (isURI(value)) {
-        lines.push(`    <${key} rdf:resource="${escapeXML(value)}"/>`)
-      } else if (isDate(value)) {
-        lines.push(`    <${key} rdf:datatype="http://www.w3.org/2001/XMLSchema#date">${escapeXML(value)}</${key}>`)
-      } else if (isWKT(value)) {
-        lines.push(`    <${key} rdf:datatype="http://www.opengis.net/ont/geosparql#wktLiteral">${escapeXML(String(value))}</${key}>`)
-      } else {
-        lines.push(`    <${key}>${escapeXML(String(value))}</${key}>`)
-      }
-    }
+    const lines = buildProps(formData, fields)
+      .flatMap(p => p.objs.map(o => xmlProperty(p.pred, o, 4)))
 
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
@@ -229,7 +242,7 @@ export class RDFExporter {
       skos: 'http://www.w3.org/2004/02/skos/core#',
       vcard: 'http://www.w3.org/2006/vcard/ns#',
       rdf: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
-      geo: 'http://www.opengis.net/ont/geosparql#',
+      geo: GEO_NS,
       locn: 'http://www.w3.org/ns/locn#',
       dcatapatdmp: 'http://dcat-ap.at/dev/dmp/'
     }, docPrefixes)
@@ -241,100 +254,14 @@ export class RDFExporter {
     const id = formData['dct:identifier']
     const subject = id && isURI(id) ? `<${id}>` : `_:dataset`
 
-    // Build flat list of rendered triple lines (predicate + object)
-    const lines = []
-
-    for (const [key, value] of Object.entries(formData || {})) {
-      if (value == null || value === '') continue
-
-      // dct:identifier doubles as the subject above, but DCAT-AP also
-      // expects it as its own literal property — always a literal, never a
-      // resource reference, even when its value looks like a URI.
-      if (key === 'dct:identifier') {
-        lines.push(`    ${key} "${escapeTurtle(String(value))}"`)
-        continue
-      }
-
-      if (Array.isArray(value)) {
-        // Repeatable: one triple per item
-        for (const item of value) {
-          if (!item) continue
-          if (typeof item === 'object' && 'value' in item) {
-            // langstring item {value, lang}
-            if (item.value) lines.push(`    ${key} "${escapeTurtle(item.value)}"@${item.lang}`)
-          } else if (isSubObject(item)) {
-            // distribution or other sub-object in an array → blank node
-            const rdfType = item['rdf:type'] || 'dcat:Distribution'
-            const subLines = [`        a ${rdfType}`]
-            for (const [subKey, subVal] of Object.entries(item)) {
-              if (!subKey.includes(':') || subKey === 'rdf:type') continue
-              if (!subVal) continue
-              const subDatatype = numericSubFieldDatatype(fields, key, subKey)
-              if (subDatatype) subLines.push(`        ${subKey} "${escapeTurtle(String(subVal))}"^^${subDatatype}`)
-              else if (isURI(subVal)) subLines.push(`        ${subKey} <${subVal}>`)
-              else if (isDate(subVal)) subLines.push(`        ${subKey} "${subVal}"^^xsd:date`)
-              else if (isWKT(subVal)) subLines.push(`        ${subKey} "${escapeTurtle(String(subVal))}"^^geo:wktLiteral`)
-              else subLines.push(`        ${subKey} "${escapeTurtle(String(subVal))}"`)
-            }
-            if (subLines.length > 1) {
-              const inner = subLines.map((l, i) => i < subLines.length - 1 ? l + ' ;' : l).join('\n')
-              lines.push(`    ${key} [\n${inner}\n    ]`)
-            }
-          } else if (numericDatatype(fields, key)) {
-            lines.push(`    ${key} "${escapeTurtle(String(item))}"^^${numericDatatype(fields, key)}`)
-          } else if (isURI(item)) {
-            lines.push(`    ${key} <${item}>`)
-          } else if (item) {
-            lines.push(`    ${key} "${escapeTurtle(String(item))}"`)
-          }
-        }
-      } else if (isSubObject(value)) {
-        // Sub-object → blank node
-        const subLines = []
-        if (value['rdf:type']) subLines.push(`        a ${value['rdf:type']}`)
-        for (const [subKey, subVal] of Object.entries(value)) {
-          if (!subKey.includes(':') || subKey === 'rdf:type') continue
-          if (!subVal) continue
-          const subDatatype = numericSubFieldDatatype(fields, key, subKey)
-          if (subDatatype) subLines.push(`        ${subKey} "${escapeTurtle(String(subVal))}"^^${subDatatype}`)
-          else if (isURI(subVal)) subLines.push(`        ${subKey} <${subVal}>`)
-          else if (isDate(subVal)) subLines.push(`        ${subKey} "${subVal}"^^xsd:date`)
-          else if (isWKT(subVal)) subLines.push(`        ${subKey} "${escapeTurtle(String(subVal))}"^^geo:wktLiteral`)
-          else subLines.push(`        ${subKey} "${escapeTurtle(String(subVal))}"`)
-        }
-        if (subLines.length > 0) {
-          const inner = subLines.map((l, i) =>
-            i < subLines.length - 1 ? l + ' ;' : l
-          ).join('\n')
-          lines.push(`    ${key} [\n${inner}\n    ]`)
-        }
-      } else if (typeof value === 'object') {
-        // Language map { de: '...', en: '...' }
-        const parts = Object.entries(value)
-          .filter(([, v]) => v)
-          .map(([lang, v]) => `"${escapeTurtle(v)}"@${lang}`)
-        if (parts.length > 0) lines.push(`    ${key} ${parts.join(', ')}`)
-      } else if (numericDatatype(fields, key)) {
-        lines.push(`    ${key} "${escapeTurtle(String(value))}"^^${numericDatatype(fields, key)}`)
-      } else if (isURI(value)) {
-        lines.push(`    ${key} <${value}>`)
-      } else if (isDate(value)) {
-        lines.push(`    ${key} "${value}"^^xsd:date`)
-      } else if (isWKT(value)) {
-        lines.push(`    ${key} "${escapeTurtle(String(value))}"^^geo:wktLiteral`)
-      } else {
-        lines.push(`    ${key} "${escapeTurtle(String(value))}"`)
-      }
-    }
+    const lines = buildProps(formData, fields)
+      .map(p => `    ${p.pred} ${p.objs.map(o => ttlObject(o, 4)).join(', ')}`)
 
     if (lines.length === 0) {
       return [...prefixes, `${subject} a ${rootClass} .`].join('\n')
     }
 
-    const body = lines.map((l, i) =>
-      i < lines.length - 1 ? l + ' ;' : l + ' .'
-    )
-
+    const body = lines.map((l, i) => i < lines.length - 1 ? l + ' ;' : l + ' .')
     return [...prefixes, `${subject} a ${rootClass} ;`, ...body].join('\n')
   }
 }
@@ -348,7 +275,7 @@ function escapeXML(s) {
 }
 
 function escapeTurtle(s) {
-  return s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')
+  return s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\r/g, '\\r')
 }
 
 // Sub-objects have prefixed property keys like "foaf:name", "vcard:fn"
