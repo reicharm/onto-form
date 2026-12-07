@@ -260,3 +260,20 @@ describe('numeric fields (type: "number")', () => {
     expect(validateField(field, '', 'en')).toEqual([])
   })
 })
+
+describe('the value 0 counts as an entered value', () => {
+  const dist = { type: 'distribution-editor', subFields: [
+    { id: 'dcat:byteSize', type: 'number', datatype: 'xsd:nonNegativeInteger', required: true },
+    { id: 'dcat:accessURL', type: 'uri', required: true }
+  ] }
+
+  it('does not report a required numeric sub-field with value 0 as missing', () => {
+    const errors = validateField(dist, [{ 'dcat:byteSize': 0, 'dcat:accessURL': 'https://x.org/a' }], 'en')
+    expect(errors).toEqual([])
+  })
+
+  it('treats an item whose only entry is 0 as started, so its other required fields are checked', () => {
+    const errors = validateField(dist, [{ 'dcat:byteSize': 0 }], 'en')
+    expect(errors.join(' ')).toContain('dcat:accessURL')
+  })
+})

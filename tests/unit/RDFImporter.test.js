@@ -559,4 +559,138 @@ PREFIX dcat: <http://www.w3.org/ns/dcat#>
       expect(importer._coerceToFieldType(null, { type: 'text' })).toBe('')
     })
   })
+  describe('import mirrors the recursive export', () => {
+    const distFields = {
+      'dcat:distribution': {
+        type: 'distribution-editor',
+        subFields: [
+          { id: 'dcat:accessURL', type: 'uri' },
+          { id: 'dcat:downloadURL', type: 'uri' },
+          { id: 'dcat:byteSize', type: 'number', datatype: 'xsd:nonNegativeInteger' },
+          { id: 'dcatap:applicableLegislation', type: 'uri', multiple: true },
+          { id: 'dct:description', type: 'langstring' },
+          {
+            id: 'dcat:accessService',
+            type: 'object',
+            subFields: [
+              { id: 'dcat:endpointURL', type: 'uri' },
+              { id: 'dcat:byteSize', type: 'number', datatype: 'xsd:nonNegativeInteger' }
+            ]
+          }
+        ]
+      }
+    }
+    const config = { fields: distFields }
+
+    const turtle = `
+      @prefix dcat: <http://www.w3.org/ns/dcat#> .
+      @prefix dcatap: <http://data.europa.eu/r5r/> .
+      @prefix dct: <http://purl.org/dc/terms/> .
+      @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+      <https://example.com/ds/1> a dcat:Dataset ;
+        dcat:distribution [
+          a dcat:Distribution ;
+          dcat:accessURL <https://example.com/a.csv> ;
+          dcat:byteSize "0"^^xsd:nonNegativeInteger ;
+          dcatap:applicableLegislation <https://a.org/x>, <https://b.org/y> ;
+          dct:description "Beschreibung"@de, "Description"@en ;
+          dcat:accessService [ a dcat:DataService ; dcat:endpointURL <https://svc.org/e> ; dcat:byteSize "7"^^xsd:nonNegativeInteger ]
+        ] .`
+
+    it('imports every configured distribution sub-field, not a fixed list (Turtle)', async () => {
+      const [dist] = (await importer.fromTurtle(turtle, config))['dcat:distribution']
+      expect(dist['dcat:byteSize']).toBe(0)
+      expect(dist['dcatap:applicableLegislation']).toEqual(['https://a.org/x', 'https://b.org/y'])
+      expect(dist['dct:description']).toEqual({ de: 'Beschreibung', en: 'Description' })
+    })
+
+    it('imports nested object sub-fields with rdf:type and numbers (Turtle)', async () => {
+      const [dist] = (await importer.fromTurtle(turtle, config))['dcat:distribution']
+      expect(dist['dcat:accessService']).toEqual({
+        'rdf:type': 'dcat:DataService',
+        'dcat:endpointURL': 'https://svc.org/e',
+        'dcat:byteSize': 7
+      })
+    })
+
+    it('imports nested object sub-fields and typed numbers (JSON-LD)', () => {
+      const jsonld = JSON.stringify({
+        'dcat:distribution': [{
+          '@type': 'dcat:Distribution',
+          'dcat:accessURL': { '@id': 'https://example.com/a.csv' },
+          'dcat:byteSize': { '@value': '0', '@type': 'xsd:nonNegativeInteger' },
+          'dcatap:applicableLegislation': [{ '@id': 'https://a.org/x' }, { '@id': 'https://b.org/y' }],
+          'dcat:accessService': { '@type': 'dcat:DataService', 'dcat:endpointURL': { '@id': 'https://svc.org/e' } }
+        }]
+      })
+      const [dist] = importer.fromJSONLD(jsonld, config)['dcat:distribution']
+      expect(dist['dcat:byteSize']).toBe(0)
+      expect(dist['dcatap:applicableLegislation']).toEqual(['https://a.org/x', 'https://b.org/y'])
+      expect(dist['dcat:accessService']['rdf:type']).toBe('dcat:DataService')
+      expect(dist['dcat:accessService']['dcat:endpointURL']).toBe('https://svc.org/e')
+    })
+
+    it('imports nested object sub-fields and typed numbers (RDF/XML)', () => {
+      const xml = `<?xml version="1.0"?>
+        <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dcat="http://www.w3.org/ns/dcat#">
+          <dcat:Dataset>
+            <dcat:distribution><dcat:Distribution>
+              <dcat:accessURL rdf:resource="https://example.com/a.csv"/>
+              <dcat:byteSize rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">0</dcat:byteSize>
+              <dcat:accessService><dcat:DataService>
+                <dcat:endpointURL rdf:resource="https://svc.org/e"/>
+              </dcat:DataService></dcat:accessService>
+            </dcat:Distribution></dcat:distribution>
+          </dcat:Dataset>
+        </rdf:RDF>`
+      const [dist] = importer.fromRDFXML(xml, config)['dcat:distribution']
+      expect(dist['dcat:byteSize']).toBe(0)
+      expect(dist['dcat:accessService']).toEqual({ 'rdf:type': 'dcat:DataService', 'dcat:endpointURL': 'https://svc.org/e' })
+    })
+
+    it('keeps a distribution that only has a downloadURL', async () => {
+      const ttl = `@prefix dcat: <http://www.w3.org/ns/dcat#> .
+        <https://e.org/1> a dcat:Dataset ; dcat:distribution [ dcat:downloadURL <https://e.org/f.zip> ] .`
+      expect((await importer.fromTurtle(ttl, config))['dcat:distribution']).toHaveLength(1)
+    })
+
+    it('JSON-LD: keeps ALL values of a multiple scalar field, not just the first', () => {
+      const jsonld = JSON.stringify({ 'dcat:theme': ['a', 'b', 'c'] })
+      const cfg = { fields: { 'dcat:theme': { type: 'text', multiple: true } } }
+      expect(importer.fromJSONLD(jsonld, cfg)['dcat:theme']).toEqual(['a', 'b', 'c'])
+    })
+
+    it('keeps an imported number as a JS number, and unparseable text as text', () => {
+      const cfg = { fields: { 'dcat:byteSize': { type: 'number' } } }
+      expect(importer.fromJSONLD(JSON.stringify({ 'dcat:byteSize': '0' }), cfg)['dcat:byteSize']).toBe(0)
+      expect(importer.fromJSONLD(JSON.stringify({ 'dcat:byteSize': 'abc' }), cfg)['dcat:byteSize']).toBe('abc')
+    })
+  })
+
+  describe('document prefixes (config.prefixes, from the loaded SHACL shape)', () => {
+    const prefixes = { dzg: 'https://data.gv.at/shapes/dcat-ap-at-dzg#' }
+    const config = { prefixes, fields: { 'dzg:working_state': { type: 'text' } } }
+
+    it('Turtle: matches a custom-namespace field the built-in table does not know', async () => {
+      const ttl = `@prefix dcat: <http://www.w3.org/ns/dcat#> . @prefix x: <https://data.gv.at/shapes/dcat-ap-at-dzg#> .
+        <https://e.org/1> a dcat:Dataset ; x:working_state "in Bearbeitung" .`
+      expect((await importer.fromTurtle(ttl, config))['dzg:working_state']).toBe('in Bearbeitung')
+    })
+
+    it('JSON-LD: resolves the file\'s own @context alias to the config prefix', () => {
+      const jsonld = JSON.stringify({
+        '@context': { z: 'https://data.gv.at/shapes/dcat-ap-at-dzg#' },
+        'z:working_state': 'in Bearbeitung'
+      })
+      expect(importer.fromJSONLD(jsonld, config)['dzg:working_state']).toBe('in Bearbeitung')
+    })
+
+    it('RDF/XML: matches a custom-namespace field', () => {
+      const xml = `<?xml version="1.0"?>
+        <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dcat="http://www.w3.org/ns/dcat#" xmlns:x="https://data.gv.at/shapes/dcat-ap-at-dzg#">
+          <dcat:Dataset><x:working_state>in Bearbeitung</x:working_state></dcat:Dataset>
+        </rdf:RDF>`
+      expect(importer.fromRDFXML(xml, config)['dzg:working_state']).toBe('in Bearbeitung')
+    })
+  })
 })
