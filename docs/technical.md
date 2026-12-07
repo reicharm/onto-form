@@ -194,32 +194,27 @@ Rückgabe immer: `[{value: string, label: {de?, en?, ...}}]`
 
 ### RDFImporter.js
 
-Wandelt JSON-LD, Turtle oder RDF/XML in ein `formData`-Objekt um.
+Wandelt JSON-LD, Turtle oder RDF/XML in ein `formData`-Objekt um — spiegelbildlich zum [`RDFExporter`](#rdfexporterjs): Jedes Format wird zunächst in dasselbe **formatneutrale Zwischenmodell** (Literal / IRI / Blank Node mit Properties) geparst; danach erzeugt **eine einzige rekursive, von der Feldkonfiguration gesteuerte Funktion** (`_toFormValue` / `_nodeToObject`) die Formulardaten. Top-Level-Felder und Unterobjekte beliebiger Tiefe laufen so durch denselben Code — `subFields` werden auf jeder Ebene ausgewertet, es gibt keine hartcodierte Distributions-Feldliste mehr (nur ein Fallback für handgebaute Configs ganz ohne `subFields`).
 
-**JSON-LD** (`fromJSONLD(text, config)`):
-- Parst JSON und iteriert über konfigurierte Felder
-- Typ-bewusstes Deserialisieren:
-  - `langstring` → Sprachmap `{de: "...", en: "..."}`
-  - `multiselect` → Array von URIs
-  - `object` → Unterfeld-Map (inkl. `rdf:type`, falls vorhanden)
-  - `date` → auf Datum gekürzt (ISO 8601 ohne Zeit)
-  - mehrwertige Felder → Arrays
+Typ-bewusstes Deserialisieren (identisch für alle drei Formate, Top-Level und Unterfelder):
 
-**Turtle** (`fromTurtle(text, config)`):
-- Normalisiert SPARQL-`PREFIX`-Deklarationen zu `@prefix` (n3.js-Kompatibilität)
-- Parst via n3.js
-- Quad-basiertes Mapping auf Felder
-- Blank-Node-Sub-Objekte: `rdf:type` wird als `rdf:type`-Schlüssel im Ergebnis bewahrt
+- `langstring` → Sprachmap `{de: "...", en: "..."}` bzw. bei `multiple` Array von `{value, lang}`
+- `multiselect` → Array von URIs
+- `object` → Unterfeld-Map (inkl. `rdf:type`), rekursiv für verschachtelte Objekte
+- `distribution-editor` → Array solcher Maps; eine Distribution wird nur übernommen, wenn sie `dcat:accessURL` oder `dcat:downloadURL` hat
+- `number` → JS-`Number` (`0` bleibt erhalten); nicht parsebarer Text bleibt Text, damit die Validierung ihn anzeigen kann
+- `date` → auf Datum gekürzt (ISO 8601 ohne Zeit)
+- mehrwertige Felder → Arrays mit **allen** Werten
 
-**RDF/XML** (`fromRDFXML(text, config)`):
-- Parst via nativen `DOMParser` (Browser) bzw. jsdom (Tests)
-- Erkennt `dcat:Dataset`-Element via Namespace
-- `rdf:about` → `dct:identifier`
-- `xml:lang` → Sprachkennzeichen
-- `rdf:resource` → URI-Werte
-- Typisierte Sub-Elemente (z. B. `<dct:PeriodOfTime>`) → `rdf:type` im Ergebnis
+**Prefixe:** Predicates und Typen werden gegen `config.prefixes` (die `@prefix`-Deklarationen des geladenen SHACL-Dokuments, siehe `BaseConfigResolver`) kompaktiert, danach gegen die eingebaute Tabelle — so werden auch Felder eigener Profil-Namespaces (z. B. DZG: `dzg:`, `dcatat:`, `erh:`) erkannt. Bei JSON-LD werden zusätzlich die Aliase aus dem `@context` der Datei aufgelöst (`dcterms:title` → `dct:title`).
 
-Ungültige Werte (scheitern am Validator) werden **stillschweigend verworfen**. Das Feld zeigt dann einen Validierungsfehler in der Formularoberfläche.
+**JSON-LD** (`fromJSONLD(text, config)`): Löst `@graph` auf (Wurzelknoten per `rootClass`) und inlined `@id`-Referenzen auf Knoten im Graph (zyklussicher); sowohl Sprachmaps (`{de, en}`) als auch `{@value, @language}`-Objekte werden gelesen.
+
+**Turtle** (`fromTurtle(text, config)`): Normalisiert SPARQL-`PREFIX`-Deklarationen zu `@prefix` (n3.js-Kompatibilität), parst via n3.js; Blank Nodes und benannte Knoten werden lazy und zyklussicher aufgelöst.
+
+**RDF/XML** (`fromRDFXML(text, config)`): Parst via nativen `DOMParser` (Browser) bzw. jsdom (Tests); das Wurzelelement wird über `config.rootClass` gefunden. `rdf:about` → `dct:identifier` (nicht doppelt, wenn der Export den Identifier zusätzlich als Literal geschrieben hat), `xml:lang` → Sprachkennzeichen, `rdf:resource` → URI-Werte, `rdf:datatype` wird gelesen, typisierte Elemente (`<dct:PeriodOfTime>`) und `rdf:parseType="Resource"` ergeben verschachtelte Objekte.
+
+Ungültige Werte (scheitern am Validator) werden **stillschweigend verworfen** — auch in Unterfeldern. Das Feld zeigt dann einen Validierungsfehler in der Formularoberfläche.
 
 ### RDFExporter.js
 
@@ -643,4 +638,4 @@ Im Feld konfigurieren:
 
 1. Vue-Komponente unter `src/components/fields/` anlegen
 2. In `src/config/fieldComponentMap.js` eintragen — steht damit automatisch für Top-Level-Felder, `object`-Unterfelder und `distribution-editor`-Unterfelder gleichermaßen zur Verfügung
-3. In `RDFExporter.js` und `RDFImporter.js` Serialisierung/Deserialisierung ergänzen
+3. In `RDFExporter.js` (`buildObjects`) und `RDFImporter.js` (`_toFormValue`) Serialisierung/Deserialisierung ergänzen — beide arbeiten rekursiv, ein Eintrag gilt automatisch für Top-Level-Felder und Unterfelder

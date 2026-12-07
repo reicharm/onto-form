@@ -17,9 +17,21 @@ const PREFIXES = {
   geo:    'http://www.opengis.net/ont/geosparql#',
   locn:   'http://www.w3.org/ns/locn#',
   odrl:   'http://www.w3.org/ns/odrl/2/',
+  adms:   'http://www.w3.org/ns/adms#',
+  prov:   'http://www.w3.org/ns/prov#',
+  spdx:   'http://spdx.org/rdf/terms#',
+  time:   'http://www.w3.org/2006/time#',
+  eli:    'http://data.europa.eu/eli/ontology#',
   dcatapatdmp: 'http://dcat-ap.at/dev/dmp/',
 }
 
+const RDF_NS   = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#'
+const RDF_TYPE = `${RDF_NS}type`
+const XML_NS   = 'http://www.w3.org/XML/1998/namespace'
+
+// Fallback distribution sub-field definitions, used only when the field config
+// carries no subFields of its own (hand-built configs); real UI configs and
+// SHACL-derived configs always provide them.
 const DISTRIBUTION_FIELDS = [
   'dcat:accessURL', 'dcat:downloadURL',
   'dct:title', 'dct:description',
@@ -28,16 +40,45 @@ const DISTRIBUTION_FIELDS = [
   'dct:issued', 'dct:modified',
 ]
 
+const DEFAULT_DISTRIBUTION_SUBFIELDS = DISTRIBUTION_FIELDS.map(id => ({
+  id,
+  type: id === 'dct:issued' || id === 'dct:modified' ? 'date' : 'text'
+}))
+
 // Normalize sub-field values that use special URI schemes
 const SUBFIELD_CLEAN = {
   'vcard:hasEmail': v => v.startsWith('mailto:') ? v.slice(7) : v,
   'foaf:mbox':      v => v.startsWith('mailto:') ? v.slice(7) : v,
 }
 
+// ── Intermediate model ────────────────────────────────────────────────────────
+// Each format parser (JSON-LD / Turtle / RDF/XML) turns its input into the
+// same neutral tree of objects, and one recursive, config-driven function
+// (_toFormValue / _nodeToObject) turns that tree into form data. This mirrors
+// RDFExporter, so top-level fields and sub-objects of any depth are handled by
+// the same code:
+//   { kind: 'literal', value, lang, datatype }
+//   { kind: 'iri' | 'bnode', value, resolve?: () => ({ type?, props: Map<pred, obj[]> }) }
+
+const literal = (value, extra = {}) => ({ kind: 'literal', value, lang: '', datatype: '', ...extra })
+
+const pushProp = (props, pred, objs) => {
+  if (!objs.length) return
+  if (!props.has(pred)) props.set(pred, [])
+  props.get(pred).push(...objs)
+}
+
+// Compaction table: the loaded SHACL document's own prefixes (config.prefixes)
+// win over the built-in defaults, so a profile's prefix names are the ones
+// that end up matching its field ids (e.g. dzg:, dcatat:, erh:).
+function buildNs(config) {
+  return [...Object.entries(config?.prefixes || {}), ...Object.entries(PREFIXES)]
+}
+
 export class RDFImporter {
   fromJSONLD(text, config) {
     const parsed = JSON.parse(text)
-    const fields = config?.fields || {}
+    const ns = buildNs(config)
 
     // Unwrap @graph: find the root-class node and build a lookup table for sub-nodes
     let doc = parsed
@@ -47,7 +88,7 @@ export class RDFImporter {
         if (node['@id']) graphIndex[node['@id']] = node
       }
       const rootClass = config?.rootClass || 'dcat:Dataset'
-      const ROOT_TYPES = [rootClass, expandIRI(rootClass)]
+      const ROOT_TYPES = [rootClass, expandIRI(rootClass, config?.prefixes)]
       const isRoot = (node) => {
         const t = node['@type']
         const types = Array.isArray(t) ? t : t ? [t] : []
@@ -63,13 +104,23 @@ export class RDFImporter {
         ?? parsed
     }
 
-    // Normalise a key that may be a full URI to its prefixed form
-    const toKey = (k) => {
-      if (!k.startsWith('http')) return k
-      for (const [prefix, ns] of Object.entries(PREFIXES)) {
-        if (k.startsWith(ns)) return `${prefix}:${k.slice(ns.length)}`
+    // Prefixes declared by the document's own @context, so compact keys that use
+    // a different alias than the config (dcterms:title) still resolve.
+    const ctxPrefixes = {}
+    for (const c of [].concat(parsed['@context'] ?? [])) {
+      if (!c || typeof c !== 'object') continue
+      for (const [k, v] of Object.entries(c)) {
+        if (typeof v === 'string' && !k.startsWith('@') && !k.includes(':') && /^(https?:|urn:)/.test(v)) ctxPrefixes[k] = v
       }
-      return k
+    }
+
+    // Normalise a key/type that may be a full URI or a context-alias CURIE to
+    // the config's prefixed form
+    const toKey = (k) => {
+      if (k.startsWith('@')) return k
+      const m = /^([^:/]+):(.+)$/.exec(k)
+      if (m && ctxPrefixes[m[1]]) k = ctxPrefixes[m[1]] + m[2]
+      return k.startsWith('http') ? this._toPrefixed(k, ns) : k
     }
 
     // Inline @id references to their full objects from the graph index.
@@ -95,26 +146,19 @@ export class RDFImporter {
       return val
     }
 
-    // Build a normalised flat document with prefixed keys
-    const normalised = {}
+    const jctx = { toKey }
+    const byPred = {}
     for (const [k, v] of Object.entries(doc)) {
-      normalised[toKey(k)] = inlineRefs(v)
+      if (k.startsWith('@')) continue
+      const key = toKey(k)
+      ;(byPred[key] ||= []).push(...this._jsonToObjects(inlineRefs(v), jctx))
     }
 
-    const formData = {}
-    for (const [fieldId, field] of Object.entries(fields)) {
-      const raw = normalised[fieldId]
-      if (raw == null) continue
-      const val = this._deserializeJSONLD(raw, field)
-      const coerced = this._encodeIfTransformed(this._coerceToFieldType(val, field), field)
-      if (coerced != null && !this._isInvalid(coerced, field)) {
-        formData[fieldId] = coerced
-      }
-    }
+    const formData = this._assemble(byPred, config)
 
     // Fallback: use @id as dct:identifier if field is missing
     if (!formData['dct:identifier'] && doc['@id'] && isURI(doc['@id'])) {
-      const field = fields['dct:identifier']
+      const field = config?.fields?.['dct:identifier']
       if (!field || !this._isInvalid(doc['@id'], field)) {
         formData['dct:identifier'] = field?.multiple ? [doc['@id']] : doc['@id']
       }
@@ -124,90 +168,29 @@ export class RDFImporter {
   }
 
   fromRDFXML(text, config) {
-    const parser = new DOMParser()
-    const xmlDoc = parser.parseFromString(text, 'application/xml')
+    const ns = buildNs(config)
+    const xmlDoc = new DOMParser().parseFromString(text, 'application/xml')
 
     const parseError = xmlDoc.querySelector('parsererror')
     if (parseError) throw new Error(parseError.textContent)
 
-    const DCAT_NS = 'http://www.w3.org/ns/dcat#'
-    const RDF_NS  = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#'
-    const XML_NS  = 'http://www.w3.org/XML/1998/namespace'
+    const rootClass = config?.rootClass || 'dcat:Dataset'
+    const rootIri = expandIRI(rootClass, config?.prefixes)
+    const split = Math.max(rootIri.lastIndexOf('#'), rootIri.lastIndexOf('/')) + 1
+    const rootEl = xmlDoc.getElementsByTagNameNS(rootIri.slice(0, split), rootIri.slice(split))[0]
+    if (!rootEl) throw new Error(`Kein ${rootClass} gefunden`)
 
-    const datasetEl = xmlDoc.getElementsByTagNameNS(DCAT_NS, 'Dataset')[0]
-    if (!datasetEl) throw new Error('Kein dcat:Dataset gefunden')
+    const { props } = this._xmlNode(rootEl, ns)
+    const byPred = Object.fromEntries(props)
 
-    const byPred = {}
-    const bySubject = new Map()
-    let bnodeCounter = 0
-
-    const addObject = (pred, obj) => {
-      if (!byPred[pred]) byPred[pred] = []
-      byPred[pred].push(obj)
+    const about = rootEl.getAttributeNS(RDF_NS, 'about')
+    // rdf:about doubles as the identifier; the export also writes it as a
+    // dct:identifier literal, so don't import the same value twice.
+    if (about && !(byPred['dct:identifier'] || []).some(o => o.value === about)) {
+      byPred['dct:identifier'] = [{ kind: 'iri', value: about }, ...(byPred['dct:identifier'] || [])]
     }
 
-    const about = datasetEl.getAttributeNS(RDF_NS, 'about')
-    if (about) {
-      addObject('dct:identifier', { termType: 'NamedNode', value: about })
-    }
-
-    for (const child of datasetEl.children) {
-      const fullURI = child.namespaceURI + child.localName
-      const pred = this._toPrefixed(fullURI)
-
-      const resource = child.getAttributeNS(RDF_NS, 'resource')
-      if (resource) {
-        addObject(pred, { termType: 'NamedNode', value: resource })
-        continue
-      }
-
-      // Blank node sub-object: child has element children
-      const innerEl = child.getElementsByTagNameNS(RDF_NS, 'Description')[0]
-        || (child.children.length > 0 ? child.children[0] : null)
-
-      if (innerEl) {
-        const bnodeId = `_:bn${bnodeCounter++}`
-        const subQuads = []
-        // If the inner element is not rdf:Description, its tag name encodes rdf:type
-        const isDescription = innerEl.namespaceURI === RDF_NS && innerEl.localName === 'Description'
-        if (!isDescription) {
-          const typeURI = innerEl.namespaceURI + innerEl.localName
-          subQuads.push({ subject: { value: bnodeId }, predicate: { value: RDF_NS + 'type' }, object: { termType: 'NamedNode', value: typeURI } })
-        }
-        for (const sub of innerEl.children) {
-          const subFullURI = sub.namespaceURI + sub.localName
-          const subResource = sub.getAttributeNS(RDF_NS, 'resource')
-          if (subResource) {
-            subQuads.push({ subject: { value: bnodeId }, predicate: { value: subFullURI }, object: { termType: 'NamedNode', value: subResource } })
-          } else {
-            const subLang = sub.getAttributeNS(XML_NS, 'lang') || sub.getAttribute('xml:lang') || ''
-            subQuads.push({ subject: { value: bnodeId }, predicate: { value: subFullURI }, object: { termType: 'Literal', value: sub.textContent, language: subLang } })
-          }
-        }
-        bySubject.set(bnodeId, subQuads)
-        addObject(pred, { termType: 'BlankNode', value: bnodeId })
-        continue
-      }
-
-      const lang = child.getAttributeNS(XML_NS, 'lang') || child.getAttribute('xml:lang') || ''
-      const datatype = child.getAttributeNS(RDF_NS, 'datatype') || ''
-      addObject(pred, { termType: 'Literal', value: child.textContent, language: lang, datatype })
-    }
-
-    const fields = config?.fields || {}
-    const formData = {}
-
-    for (const [fieldId, field] of Object.entries(fields)) {
-      const objects = byPred[fieldId]
-      if (!objects?.length) continue
-      const val = this._deserializeTurtleObjects(objects, field, bySubject)
-      const coerced = this._encodeIfTransformed(this._coerceToFieldType(val, field), field)
-      if (coerced != null && !this._isInvalid(coerced, field)) {
-        formData[fieldId] = coerced
-      }
-    }
-
-    return formData
+    return this._assemble(byPred, config)
   }
 
   async fromTurtle(text, config) {
@@ -222,83 +205,101 @@ export class RDFImporter {
     return text.replace(/^PREFIX\s+(\S+)\s+(<[^>]+>)\s*$/gim, '@prefix $1 $2 .')
   }
 
-  // ── JSON-LD ────────────────────────────────────────────────────────────────
+  // ── JSON-LD → intermediate model ───────────────────────────────────────────
 
-  _deserializeJSONLD(raw, field) {
-    const { type, multiple } = field
+  _jsonToObjects(v, jctx) {
+    if (v == null) return []
+    if (Array.isArray(v)) return v.flatMap(x => this._jsonToObjects(x, jctx))
+    if (typeof v !== 'object') return [literal(String(v))]
 
-    if (type === 'langstring') {
-      if (multiple) {
-        const arr = Array.isArray(raw) ? raw : [raw]
-        return arr.map(item => {
-          if (item && typeof item === 'object' && '@value' in item)
-            return { value: item['@value'], lang: item['@language'] || 'de' }
-          return { value: String(item), lang: 'de' }
-        }).filter(i => i.value)
-      }
-      // Non-multiple: JSON-LD may provide an array of {@language,@value} objects
-      if (Array.isArray(raw)) {
-        const result = {}
-        for (const item of raw) {
-          if (item && typeof item === 'object' && '@value' in item) {
-            result[item['@language'] || 'de'] = item['@value']
-          }
-        }
-        return Object.keys(result).length ? result : { de: '' }
-      }
-      if (typeof raw === 'object' && !('@value' in raw)) return raw
-      if (typeof raw === 'object' && '@value' in raw)
-        return { [raw['@language'] || 'de']: raw['@value'] }
-      return { de: String(raw) }
+    if ('@value' in v) {
+      return v['@value'] == null ? [] : [literal(String(v['@value']), {
+        lang: v['@language'] || '',
+        datatype: v['@type'] || ''
+      })]
     }
 
-    if (type === 'multiselect') {
-      const arr = Array.isArray(raw) ? raw : [raw]
-      return arr.map(item => (typeof item === 'string' ? item : item?.['@id'] || String(item)))
+    const keys = Object.keys(v)
+    const isNode = keys.some(k => k === '@id' || k === '@type' || k.includes(':'))
+    if (isNode) {
+      if (keys.length === 1 && keys[0] === '@id') return [{ kind: 'iri', value: v['@id'] }]
+      return [{ kind: 'bnode', value: v['@id'] || '', resolve: () => this._jsonNode(v, jctx) }]
     }
 
-    if (type === 'distribution-editor') {
-      const arr = Array.isArray(raw) ? raw : [raw]
-      return arr.map(item => this._importDistributionJSONLD(item)).filter(d => d['dcat:accessURL'])
-    }
-
-    if (type === 'object') {
-      if (typeof raw !== 'object' || Array.isArray(raw)) return {}
-      // Unwrap JSON-LD value wrappers (@id, @value) in each sub-field
-      const out = {}
-      for (const [k, v] of Object.entries(raw)) {
-        if (k === '@type') {
-          // Preserve rdf:type for round-trip export
-          const typeVal = Array.isArray(v) ? v[0] : v
-          if (typeVal) out['rdf:type'] = this._toPrefixed(String(typeVal))
-          continue
-        }
-        if (k.startsWith('@')) continue
-        let scalar
-        if (typeof v === 'string') scalar = v
-        else if (v && typeof v === 'object' && '@id' in v) scalar = v['@id']
-        else if (v && typeof v === 'object' && '@value' in v) scalar = v['@value']
-        else continue
-        const clean = SUBFIELD_CLEAN[k]
-        out[k] = clean ? clean(scalar) : scalar
-      }
-      return out
-    }
-
-    // text, textarea, uri, date, select — possibly multiple
-    const _extractScalar = (v) => {
-      if (typeof v === 'string') return this._scalarValue(v, field)
-      if (v && typeof v === 'object' && '@value' in v) return this._scalarValue(v['@value'], field)
-      if (v && typeof v === 'object' && '@id' in v) return this._scalarValue(v['@id'], field)
-      return this._scalarValue(String(v), field)
-    }
-    const scalar = Array.isArray(raw) ? (raw[0] != null ? _extractScalar(raw[0]) : '') : _extractScalar(raw)
-
-    if (multiple) return scalar ? [scalar] : ['']
-    return scalar
+    // Language map { de: '…', en: '…' } (also { de: ['a', 'b'] })
+    return Object.entries(v).flatMap(([lang, x]) =>
+      [].concat(x)
+        .map(item => (item && typeof item === 'object' && '@value' in item ? item['@value'] : item))
+        .filter(item => item != null && item !== '')
+        .map(item => literal(String(item), { lang: lang === '@none' ? '' : lang }))
+    )
   }
 
-  // ── Turtle ─────────────────────────────────────────────────────────────────
+  _jsonNode(v, jctx) {
+    const props = new Map()
+    let type
+    for (const [k, x] of Object.entries(v)) {
+      if (k === '@type' || k === 'rdf:type' || k === RDF_TYPE) {
+        // Preserve rdf:type for round-trip export
+        const t = Array.isArray(x) ? x[0] : x
+        if (t && !type) type = jctx.toKey(String(t))
+        continue
+      }
+      if (k.startsWith('@')) continue
+      pushProp(props, jctx.toKey(k), this._jsonToObjects(x, jctx))
+    }
+    return { type, props }
+  }
+
+  // ── RDF/XML → intermediate model ───────────────────────────────────────────
+
+  _xmlNode(el, ns) {
+    const props = new Map()
+    let type
+    for (const child of el.children) {
+      const pred = this._toPrefixed(child.namespaceURI + child.localName, ns)
+      const obj = this._xmlProperty(child, ns)
+      if (pred === 'rdf:type' && obj?.kind === 'iri') {
+        type ||= this._toPrefixed(obj.value, ns)
+        continue
+      }
+      if (obj) pushProp(props, pred, [obj])
+    }
+    return { type, props }
+  }
+
+  _xmlProperty(propEl, ns) {
+    const resource = propEl.getAttributeNS(RDF_NS, 'resource')
+    if (resource) return { kind: 'iri', value: resource }
+
+    if (propEl.getAttributeNS(RDF_NS, 'parseType') === 'Resource') {
+      return { kind: 'bnode', value: '', resolve: () => this._xmlNode(propEl, ns) }
+    }
+
+    const inner = [...propEl.children].find(c => c.namespaceURI === RDF_NS && c.localName === 'Description')
+      || propEl.children[0]
+    if (inner) {
+      const about = inner.getAttributeNS(RDF_NS, 'about')
+      const isDescription = inner.namespaceURI === RDF_NS && inner.localName === 'Description'
+      return {
+        kind: about ? 'iri' : 'bnode',
+        value: about,
+        resolve: () => {
+          const node = this._xmlNode(inner, ns)
+          // A typed node element (<dct:PeriodOfTime>) encodes rdf:type in its tag name
+          if (!isDescription) node.type = this._toPrefixed(inner.namespaceURI + inner.localName, ns)
+          return node
+        }
+      }
+    }
+
+    return literal(propEl.textContent, {
+      lang: propEl.getAttributeNS(XML_NS, 'lang') || propEl.getAttribute('xml:lang') || '',
+      datatype: propEl.getAttributeNS(RDF_NS, 'datatype') || ''
+    })
+  }
+
+  // ── Turtle → intermediate model ────────────────────────────────────────────
 
   async _parseTurtle(text) {
     return new Promise((resolve, reject) => {
@@ -313,6 +314,7 @@ export class RDFImporter {
   }
 
   _quadsToFormData(quads, config) {
+    const ns = buildNs(config)
     const bySubject = new Map()
     for (const q of quads) {
       const s = q.subject.value
@@ -321,8 +323,7 @@ export class RDFImporter {
     }
 
     // Find the main subject whose rdf:type matches the configured root class
-    const ROOT_TYPE = expandIRI(config?.rootClass || 'dcat:Dataset')
-    const RDF_TYPE  = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type'
+    const ROOT_TYPE = expandIRI(config?.rootClass || 'dcat:Dataset', config?.prefixes)
     let mainSubject = null
     for (const [subj, qs] of bySubject) {
       if (qs.some(q => q.predicate.value === RDF_TYPE && q.object.value === ROOT_TYPE)) {
@@ -332,32 +333,13 @@ export class RDFImporter {
     }
     if (!mainSubject) mainSubject = [...bySubject.keys()][0]
 
-    const mainQuads = bySubject.get(mainSubject) || []
-
-    const byPred = {}
-    for (const q of mainQuads) {
-      const pred = this._toPrefixed(q.predicate.value)
-      if (!byPred[pred]) byPred[pred] = []
-      byPred[pred].push(q.object)
-    }
-
-    const fields = config?.fields || {}
-    const formData = {}
-
-    for (const [fieldId, field] of Object.entries(fields)) {
-      const objects = byPred[fieldId]
-      if (!objects?.length) continue
-      const val = this._deserializeTurtleObjects(objects, field, bySubject)
-      const coerced = this._encodeIfTransformed(this._coerceToFieldType(val, field), field)
-      if (coerced != null && !this._isInvalid(coerced, field)) {
-        formData[fieldId] = coerced
-      }
-    }
+    const { props } = this._turtleNode(mainSubject, bySubject, ns, new Set([mainSubject]))
+    const formData = this._assemble(Object.fromEntries(props), config)
 
     // Fallback: if dct:identifier was discarded (non-URI literal) but the dataset
     // subject itself is a URI, use that as the identifier
     if (!formData['dct:identifier'] && mainSubject && isURI(mainSubject)) {
-      const field = fields['dct:identifier']
+      const field = config?.fields?.['dct:identifier']
       if (!field || !this._isInvalid(mainSubject, field)) {
         formData['dct:identifier'] = mainSubject
       }
@@ -366,67 +348,134 @@ export class RDFImporter {
     return formData
   }
 
-  _deserializeTurtleObjects(objects, field, bySubject) {
+  // `path` holds the subjects currently being resolved, so a cyclic reference
+  // terminates instead of recursing forever.
+  _turtleNode(subject, bySubject, ns, path) {
+    const props = new Map()
+    let type
+    for (const q of bySubject.get(subject) || []) {
+      if (q.predicate.value === RDF_TYPE) {
+        type ||= this._toPrefixed(q.object.value, ns)
+        continue
+      }
+      pushProp(props, this._toPrefixed(q.predicate.value, ns), [this._turtleObject(q.object, bySubject, ns, path)])
+    }
+    return { type, props }
+  }
+
+  _turtleObject(o, bySubject, ns, path) {
+    if (o.termType === 'Literal') {
+      return literal(o.value, { lang: o.language || '', datatype: o.datatype?.value || '' })
+    }
+    const out = { kind: o.termType === 'BlankNode' ? 'bnode' : 'iri', value: o.value }
+    if (bySubject.has(o.value) && !path.has(o.value)) {
+      out.resolve = () => this._turtleNode(o.value, bySubject, ns, new Set(path).add(o.value))
+    }
+    return out
+  }
+
+  // ── Intermediate model → form data (shared by all formats) ────────────────
+
+  _assemble(byPred, config) {
+    const formData = {}
+    for (const [fieldId, field] of Object.entries(config?.fields || {})) {
+      const objs = byPred[fieldId]
+      if (!objs?.length) continue
+      const val = this._finalize(this._toFormValue(objs, field), field)
+      if (val !== undefined) formData[fieldId] = val
+    }
+    return formData
+  }
+
+  // coerce → encode → validate; undefined means "discard this value"
+  _finalize(val, field) {
+    const coerced = this._encodeIfTransformed(this._coerceToFieldType(val, field), field)
+    return coerced != null && !this._isInvalid(coerced, field) ? coerced : undefined
+  }
+
+  // Recursive: objects / distribution items call back into this for each of
+  // their own subFields, at any depth.
+  _toFormValue(objs, field) {
     const { type, multiple } = field
 
     if (type === 'langstring') {
-      const literals = objects.filter(o => o.termType === 'Literal' && o.value)
-      if (multiple) {
-        return literals.map(o => ({ value: o.value, lang: o.language || 'de' }))
-      }
+      const literals = objs.filter(o => o.kind === 'literal' && o.value)
+      if (multiple) return literals.map(o => ({ value: o.value, lang: o.lang || 'de' }))
       const result = {}
-      for (const o of literals) result[o.language || 'de'] = o.value
+      for (const o of literals) result[o.lang || 'de'] = o.value
       return result
     }
 
     if (type === 'multiselect') {
-      return objects.map(o => o.value)
+      return objs.filter(o => o.kind !== 'bnode' || o.value).map(o => o.value)
     }
 
     if (type === 'distribution-editor') {
-      return objects
-        .filter(o => o.termType === 'BlankNode' || o.termType === 'NamedNode')
-        .map(o => this._importDistributionTurtle(bySubject.get(o.value) || []))
-        .filter(d => d['dcat:accessURL'])
+      const subFields = field.subFields?.length ? field.subFields : DEFAULT_DISTRIBUTION_SUBFIELDS
+      const keyed = subFields.some(sf => sf.id === 'dcat:accessURL' || sf.id === 'dcat:downloadURL')
+      const items = []
+      for (const o of objs) {
+        const node = o.resolve?.()
+        if (!node) continue
+        const item = this._nodeToObject(node, subFields)
+        if (!item['rdf:type']) item['rdf:type'] = 'dcat:Distribution'
+        const keep = keyed
+          ? item['dcat:accessURL'] || item['dcat:downloadURL']
+          : Object.keys(item).some(k => k !== 'rdf:type')
+        if (keep) items.push(item)
+      }
+      return items
     }
 
     if (type === 'object') {
-      const node = objects.find(o => o.termType === 'BlankNode' || o.termType === 'NamedNode')
-      if (!node) return {}
-      const subQuads = bySubject.get(node.value) || []
-      const validSubIds = new Set((field.subFields || []).map(sf => sf.id))
-      const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type'
-      const result = {}
-      for (const q of subQuads) {
-        const subId = this._toPrefixed(q.predicate.value)
-        if (q.predicate.value === RDF_TYPE) {
-          result['rdf:type'] = this._toPrefixed(q.object.value)
-          continue
-        }
-        if (validSubIds.size > 0 && !validSubIds.has(subId)) continue
-        const clean = SUBFIELD_CLEAN[subId]
-        result[subId] = clean ? clean(q.object.value) : q.object.value
-      }
-      return result
+      const node = objs.find(o => o.resolve)?.resolve()
+      return node ? this._nodeToObject(node, field.subFields || []) : {}
     }
 
-    // text, textarea, uri, date, select — skip blank nodes
-    const scalars = objects.filter(o => o.termType === 'Literal' || o.termType === 'NamedNode')
-    if (!scalars.length) return multiple ? [''] : ''
-
-    const values = scalars.map(o => this._scalarValue(o.value, field)).filter(Boolean)
-
+    // text, textarea, uri, date, select, number — skip nodes
+    const values = objs
+      .filter(o => o.kind === 'literal' || o.kind === 'iri')
+      .map(o => this._scalarValue(o.value, field))
+      .filter(v => v !== '')
     if (multiple) return values.length ? values : ['']
     return values[0] ?? ''
   }
 
+  _nodeToObject(node, subFields) {
+    const result = {}
+    if (node.type) result['rdf:type'] = node.type
+    const byId = new Map(subFields.map(sf => [sf.id, sf]))
+    for (const [pred, objs] of node.props) {
+      let sf = byId.get(pred)
+      if (!sf) {
+        if (byId.size > 0) continue
+        sf = { id: pred, type: 'text' }
+      }
+      const val = this._finalize(this._toFormValue(objs, sf), sf)
+      if (val === undefined || this._isEmptyValue(val)) continue
+      const clean = SUBFIELD_CLEAN[pred]
+      result[pred] = !clean ? val
+        : Array.isArray(val) ? val.map(v => (typeof v === 'string' ? clean(v) : v))
+        : typeof val === 'string' ? clean(val) : val
+    }
+    return result
+  }
+
+  _isEmptyValue(v) {
+    if (v == null || v === '') return true
+    if (Array.isArray(v)) return v.every(x => this._isEmptyValue(x))
+    if (typeof v === 'object') return Object.values(v).every(x => this._isEmptyValue(x))
+    return false
+  }
+
   // ── Helpers ────────────────────────────────────────────────────────────────
 
-  _toPrefixed(uri) {
-    for (const [prefix, ns] of Object.entries(PREFIXES)) {
-      if (uri.startsWith(ns)) return `${prefix}:${uri.slice(ns.length)}`
+  _toPrefixed(uri, ns = Object.entries(PREFIXES)) {
+    let best = null
+    for (const [prefix, base] of ns) {
+      if (base && uri.startsWith(base) && (!best || base.length > best.base.length)) best = { prefix, base }
     }
-    return uri
+    return best ? `${best.prefix}:${uri.slice(best.base.length)}` : uri
   }
 
   _scalarValue(val, field) {
@@ -463,6 +512,18 @@ export class RDFImporter {
       return val
     }
 
+    // number: NumberField emits JS numbers, so imported values match that
+    // (0 is kept). An unparseable value is kept as text for validation to flag.
+    if (type === 'number') {
+      const toNumber = (v) => {
+        if (v === '' || v == null) return ''
+        const n = Number(v)
+        return Number.isFinite(n) ? n : String(v)
+      }
+      if (multiple) return (Array.isArray(val) ? val : [val]).map(toNumber)
+      return toNumber(Array.isArray(val) ? val[0] : val)
+    }
+
     // Scalar types with possible multiple
     if (multiple) {
       if (!Array.isArray(val)) return val ? [String(val)] : ['']
@@ -470,34 +531,6 @@ export class RDFImporter {
     }
 
     return val != null ? String(val) : ''
-  }
-
-  _importDistributionJSONLD(item) {
-    if (!item || typeof item !== 'object') return {}
-    const result = { 'rdf:type': 'dcat:Distribution' }
-    for (const key of DISTRIBUTION_FIELDS) {
-      const raw = item[key]
-      if (raw == null) continue
-      if (typeof raw === 'string') { result[key] = raw; continue }
-      if (typeof raw === 'object' && '@id' in raw) { result[key] = raw['@id']; continue }
-      if (typeof raw === 'object' && '@value' in raw) { result[key] = raw['@value']; continue }
-      const first = Array.isArray(raw) ? raw[0] : null
-      if (first == null) continue
-      result[key] = typeof first === 'string' ? first : (first['@id'] || first['@value'] || '')
-    }
-    return result
-  }
-
-  _importDistributionTurtle(subQuads) {
-    const result = {}
-    for (const q of subQuads) {
-      const pred = this._toPrefixed(q.predicate.value)
-      if (!DISTRIBUTION_FIELDS.includes(pred)) continue
-      let val = q.object.value
-      if ((pred === 'dct:issued' || pred === 'dct:modified') && val.length > 10) val = val.slice(0, 10)
-      result[pred] = val
-    }
-    return result
   }
 
   // Apply encode transform so the stored form is validated, not the raw display form.

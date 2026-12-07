@@ -215,7 +215,7 @@ const TOP_LEVEL_EXTRA = { object: ObjectField, 'distribution-editor': Distributi
 function fieldComponent(field) {
   return resolveFieldComponent(field, TOP_LEVEL_EXTRA)
 }
-import { validateForm, hasValue } from '../composables/useValidation.js'
+import { validateForm, hasValue, isFilled } from '../composables/useValidation.js'
 import { applyEncode } from '../config/fieldTransforms.js'
 import { evaluateVisibleIf } from '../config/fieldVisibility.js'
 import { suggestionsStore } from '../services/SuggestionsStore.js'
@@ -387,12 +387,12 @@ function fieldHasValue(field) {
   if (val == null || val === '') return false
   if (Array.isArray(val)) {
     return val.some(item => {
-      if (!item) return false
-      if (typeof item === 'object') return Object.values(item).some(v => v)
+      if (!isFilled(item)) return false
+      if (typeof item === 'object') return Object.values(item).some(isFilled)
       return true
     })
   }
-  if (typeof val === 'object') return Object.values(val).some(v => v)
+  if (typeof val === 'object') return Object.values(val).some(isFilled)
   return true
 }
 

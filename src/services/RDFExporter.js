@@ -94,6 +94,14 @@ function buildObjects(key, value, field, ctx = {}) {
   return [literal(text)]
 }
 
+// dct:identifier is a repeatable field in some profiles (stored as an array),
+// so take its first non-empty value as the dataset's identity.
+function identifierOf(formData) {
+  const v = formData?.['dct:identifier']
+  const first = Array.isArray(v) ? v.find(x => x != null && x !== '') : v
+  return first == null || first === '' ? '' : String(first)
+}
+
 function buildProps(formData, fields) {
   const props = []
   for (const [key, value] of Object.entries(formData || {})) {
@@ -195,7 +203,7 @@ export class RDFExporter {
     const doc = {
       '@context': context,
       '@type': rootClass,
-      '@id': formData['dct:identifier'] || `_:dataset_${Date.now()}`,
+      '@id': identifierOf(formData) && isURI(identifierOf(formData)) ? identifierOf(formData) : `_:dataset_${Date.now()}`,
       ...jsonProps(buildProps(formData, fields))
     }
     return JSON.stringify(doc, null, 2)
@@ -217,7 +225,7 @@ export class RDFExporter {
       .map(([prefix, ns]) => `  xmlns:${prefix}="${ns}"`)
       .join('\n')
 
-    const id = formData['dct:identifier']
+    const id = identifierOf(formData)
     const aboutAttr = id && isURI(id) ? ` rdf:about="${escapeXML(id)}"` : ''
 
     const lines = buildProps(formData, fields)
@@ -251,7 +259,7 @@ export class RDFExporter {
       ''
     ]
 
-    const id = formData['dct:identifier']
+    const id = identifierOf(formData)
     const subject = id && isURI(id) ? `<${id}>` : `_:dataset`
 
     const lines = buildProps(formData, fields)

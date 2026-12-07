@@ -2,18 +2,23 @@ import { fieldValidators } from '../config/fieldValidators.js'
 import { evaluateRequiredIf } from '../config/fieldVisibility.js'
 import { isIntegerDatatype, isNonNegativeDatatype } from '../services/numericDatatypes.js'
 
+// 0 is a valid entered value (e.g. dcat:byteSize), unlike '' / null / undefined
+export function isFilled(v) {
+  return v === 0 || Boolean(v)
+}
+
 export function hasValue(value, field) {
   if (value == null) return false
   if (Array.isArray(value)) {
     return value.some(item =>
-      item && (typeof item === 'object' ? (item.value || Object.values(item).some(v => v)) : item)
+      item && (typeof item === 'object' ? (item.value || Object.values(item).some(isFilled)) : item)
     )
   }
   if (typeof value === 'object') {
     if (field?.subFields) {
-      return field.subFields.filter(sf => sf.required).every(sf => value[sf.id])
+      return field.subFields.filter(sf => sf.required).every(sf => isFilled(value[sf.id]))
     }
-    return Object.values(value).some(v => v)
+    return Object.values(value).some(isFilled)
   }
   return value !== ''
 }
@@ -69,7 +74,7 @@ export function validateField(field, value, lang, formData) {
 
   // Sub-object: validate sub-fields only if the user has started filling the object
   const objectHasInput = typeof value === 'object' && value !== null && !Array.isArray(value)
-    && Object.values(value).some(v => v)
+    && Object.values(value).some(isFilled)
   if (field.type === 'object' && field.subFields && objectHasInput) {
     errors.push(...validateSubFields(field.subFields, value, lang))
   }
@@ -78,7 +83,7 @@ export function validateField(field, value, lang, formData) {
   // sub-fields the same way a single object field's sub-fields are validated.
   if (field.type !== 'object' && field.subFields && Array.isArray(value)) {
     value.forEach((item, idx) => {
-      const itemHasInput = item && typeof item === 'object' && Object.values(item).some(v => v)
+      const itemHasInput = item && typeof item === 'object' && Object.values(item).some(isFilled)
       if (!itemHasInput) return
       const itemErrors = validateSubFields(field.subFields, item, lang)
       if (itemErrors.length) errors.push(...itemErrors.map(e => `#${idx + 1}: ${e}`))

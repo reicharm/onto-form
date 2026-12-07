@@ -29,7 +29,7 @@ import FieldGroup from './FieldGroup.vue'
 import FieldSuggestions from './FieldSuggestions.vue'
 import { fieldComponent as resolveFieldComponent } from '../../config/fieldComponentMap.js'
 import { evaluateVisibleIf } from '../../config/fieldVisibility.js'
-import { validateField } from '../../composables/useValidation.js'
+import { validateField, isFilled } from '../../composables/useValidation.js'
 
 const props = defineProps({
   field: Object,
@@ -74,7 +74,7 @@ const visibleSubFields = computed(() =>
 // to fill in at all.
 const objectHasInput = computed(() => {
   const v = props.modelValue
-  return typeof v === 'object' && v !== null && !Array.isArray(v) && Object.values(v).some(x => x)
+  return typeof v === 'object' && v !== null && !Array.isArray(v) && Object.values(v).some(isFilled)
 })
 
 const subFieldErrors = computed(() => {
