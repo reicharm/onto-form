@@ -1,6 +1,6 @@
 {
   "name": "@reicharm/onto-form",
-  "version": "1.0.7",
+  "version": "1.1.0",
   "description": "Vue 3 metadata editor for DCAT-AP datasets — supports DCAT-AP.at, GeoDCAT-AP and DCAT-AP 3.0 with JSON-LD / Turtle / RDF-XML import and export",
   "author": "Michael Reichart",
   "license": "MIT",
@@ -36,7 +36,9 @@
     },
     "./style.css": "./dist/onto-form.css"
   },
-  "sideEffects": ["*.css"],
+  "sideEffects": [
+    "*.css"
+  ],
   "files": [
     "dist",
     "public",
@@ -47,8 +49,12 @@
     "vue": "^3.4.0"
   },
   "peerDependenciesMeta": {
-    "leaflet": { "optional": true },
-    "@geoman-io/leaflet-geoman-free": { "optional": true }
+    "leaflet": {
+      "optional": true
+    },
+    "@geoman-io/leaflet-geoman-free": {
+      "optional": true
+    }
   },
   "dependencies": {
     "@geoman-io/leaflet-geoman-free": "^2.19.3",

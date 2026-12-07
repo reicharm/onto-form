@@ -13,11 +13,18 @@
         @drop.prevent="onDrop"
         @click="fileInput?.click()"
       >
-        <input ref="fileInput" type="file" class="hidden-input" @change="onFileChange" />
+        <input
+          ref="fileInput"
+          type="file"
+          class="hidden-input"
+          :accept="acceptTypes?.join(',') || undefined"
+          @change="onFileChange"
+        />
 
         <template v-if="uploadState === 'idle'">
           <span class="drop-icon">📂</span>
           <span class="drop-text">{{ t('dist.drop.idle') }}</span>
+          <span v-if="acceptTypes?.length" class="drop-accept-hint">{{ acceptTypes.join(', ') }}</span>
         </template>
 
         <template v-else-if="uploadState === 'selected'">
@@ -95,7 +102,14 @@ const props = defineProps({
   modelValue: { type: Object, default: () => ({}) },
   lang: String,
   uploadConfig: { type: Object, default: null },
-  showErrors: { type: Boolean, default: true }
+  showErrors: { type: Boolean, default: true },
+  // Opaque embedding-app context (catalogId/datasetId/mode, …) - see
+  // FileUploadConfig/FileUploader.setUploadHandler. Merged with this
+  // distribution's own current dcat:accessURL before being handed to the
+  // uploader, so a registered handler can tell a brand-new upload (POST)
+  // apart from replacing an already-uploaded file (PUT) without OntoForm
+  // itself knowing anything about that distinction.
+  context: { type: Object, default: null }
 })
 
 const emit = defineEmits(['update:modelValue'])
@@ -124,6 +138,11 @@ const isDragging = ref(false)
 const uploadState = ref('idle') // idle | selected | uploading | success | error
 const uploadError = ref('')
 
+// Static per-profile default (config.acceptTypes), overridable per-upload
+// by the embedding app via context.acceptTypes (e.g. a deployment-configured
+// allow-list) - either may be omitted, meaning "any file type".
+const acceptTypes = computed(() => props.context?.acceptTypes || props.uploadConfig?.acceptTypes || null)
+
 function onFileChange(e) {
   const file = e.target.files?.[0]
   if (file) selectFile(file)
@@ -137,6 +156,14 @@ function onDrop(e) {
 }
 
 function selectFile(file) {
+  if (acceptTypes.value?.length) {
+    const extension = `.${file.name.split('.').pop()?.toLowerCase() || ''}`
+    if (!acceptTypes.value.map(ext => ext.toLowerCase()).includes(extension)) {
+      uploadState.value = 'error'
+      uploadError.value = `${t('dist.drop.invalid-type')} ${acceptTypes.value.join(', ')}`
+      return
+    }
+  }
   selectedFile.value = file
   uploadState.value = 'selected'
   uploadError.value = ''
@@ -154,7 +181,12 @@ async function doUpload() {
   uploadState.value = 'uploading'
   try {
     const uploader = new FileUploader()
-    const downloadUrl = await uploader.upload(selectedFile.value, props.uploadConfig)
+    // existingAccessUrl lets a registered upload handler tell a brand-new
+    // upload apart from replacing a file this distribution already points
+    // to (e.g. switch POST -> PUT) without OntoForm itself needing to know
+    // what that distinction means for the target backend.
+    const uploadContext = { ...(props.context || {}), existingAccessUrl: props.modelValue?.['dcat:accessURL'] || null }
+    const downloadUrl = await uploader.upload(selectedFile.value, props.uploadConfig, uploadContext)
     uploadState.value = 'success'
     // Write URL into downloadURL; also into accessURL if still empty
     const updated = { ...props.modelValue, 'dcat:downloadURL': downloadUrl }
@@ -276,6 +308,11 @@ function formatFileSize(bytes) {
 }
 
 .drop-size {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-subtle);
+}
+
+.drop-accept-hint {
   font-size: var(--font-size-sm);
   color: var(--color-text-subtle);
 }

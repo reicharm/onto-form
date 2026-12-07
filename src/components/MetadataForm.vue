@@ -65,6 +65,7 @@
             :fieldErrors="fieldErrors"
             :showErrors="showStepErrors"
             :fieldComponent="fieldComponent"
+            :context="context"
             @update:modelValue="$emit('update:modelValue', $event)"
           />
         </div>
@@ -169,6 +170,7 @@
           :fieldErrors="fieldErrors"
           :showErrors="true"
           :fieldComponent="fieldComponent"
+          :context="context"
           @update:modelValue="$emit('update:modelValue', $event)"
         />
       </div>
@@ -241,6 +243,12 @@ const props = defineProps({
   labels: {
     type: Object,
     default: () => ({})
+  },
+  // Opaque embedding-app context, forwarded to distribution-editor fields'
+  // file-upload handler - see FileUploadConfig/FileUploader.setUploadHandler.
+  context: {
+    type: Object,
+    default: null
   }
 })
 
