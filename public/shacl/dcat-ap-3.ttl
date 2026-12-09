@@ -58,7 +58,7 @@ ex:DCATAP3DatasetShape a sh:NodeShape ;
   sh:property [
     sh:path dct:publisher ;
     sh:name "Herausgeber"@de , "Publisher"@en ;
-    sh:nodeKind sh:IRI ;
+    sh:nodeKind sh:BlankNodeOrIRI ;
     sh:minCount 1 ;
     sh:maxCount 1 ;
     sh:order 6
@@ -67,7 +67,7 @@ ex:DCATAP3DatasetShape a sh:NodeShape ;
   sh:property [
     sh:path dcat:contactPoint ;
     sh:name "Kontaktstelle"@de , "Contact Point"@en ;
-    sh:nodeKind sh:IRI ;
+    sh:nodeKind sh:BlankNodeOrIRI ;
     sh:minCount 0 ;
     sh:order 7
   ] ;
@@ -107,7 +107,7 @@ ex:DCATAP3DatasetShape a sh:NodeShape ;
   sh:property [
     sh:path dct:temporal ;
     sh:name "Zeitliche Abdeckung"@de , "Temporal Coverage"@en ;
-    sh:nodeKind sh:IRI ;
+    sh:nodeKind sh:BlankNodeOrIRI ;
     sh:minCount 0 ;
     sh:order 12
   ] ;
@@ -115,7 +115,7 @@ ex:DCATAP3DatasetShape a sh:NodeShape ;
   sh:property [
     sh:path dcat:distribution ;
     sh:name "Distribution"@de , "Distribution"@en ;
-    sh:nodeKind sh:IRI ;
+    sh:nodeKind sh:BlankNodeOrIRI ;
     sh:minCount 0 ;
     sh:order 13
   ] ;

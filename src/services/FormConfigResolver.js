@@ -25,6 +25,9 @@ export class FormConfigResolver extends BaseConfigResolver {
 
     return {
       standard,
+      // The SHACL file the fields came from (e.g. dcat-ap-at-easy reuses
+      // dcat-ap-at's) - MetadataForm's "SHACL prüfen" validates against it.
+      shaclSource: uiConfig.shaclSource || standard,
       version: uiConfig.version,
       rootClass: uiConfig.rootClass || 'dcat:Dataset',
       groups,

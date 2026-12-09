@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { SHACLValidationService } from '../../src/services/SHACLValidationService.js'
 
 const SH   = 'http://www.w3.org/ns/shacl#'
@@ -110,6 +112,48 @@ describe('SHACLValidationService', () => {
     it('no violation when value is a URI', async () => {
       const result = await svc.validate(ttl, { 'dcat:landingPage': 'https://example.com' }, config)
       expect(result.valid).toBe(true)
+    })
+  })
+
+  describe('structured values (exported as blank nodes)', () => {
+    const publisher = { 'foaf:name': 'Stadt Wien', 'foaf:homepage': 'https://www.wien.gv.at' }
+    const contactPoint = { 'rdf:type': 'vcard:Organization', 'vcard:fn': 'Bulgarisch-orthodoxe Kirchengemeinde zum Heiligen Iwan Rilski' }
+    const temporal = { 'dcat:startDate': '2025-10-03', 'dcat:endDate': '' }
+
+    it('sh:BlankNodeOrIRI accepts a structured value and a URI, not a plain literal', async () => {
+      const ttl = makeTTL(prop('dct:publisher', `sh:nodeKind <${SH}BlankNodeOrIRI> ;`))
+      expect((await svc.validate(ttl, { 'dct:publisher': publisher }, config)).valid).toBe(true)
+      expect((await svc.validate(ttl, { 'dct:publisher': 'https://example.com/org' }, config)).valid).toBe(true)
+      const literal = await svc.validate(ttl, { 'dct:publisher': 'Stadt Wien' }, config)
+      expect(literal.violations[0].constraint).toBe('nodeKind')
+    })
+
+    it('sh:IRI reports a structured value as a blank node, not its inner strings', async () => {
+      const ttl = makeTTL(prop('dct:publisher', `sh:nodeKind <${SH}IRI> ;`))
+      const result = await svc.validate(ttl, { 'dct:publisher': publisher }, config)
+      expect(result.violations).toHaveLength(1)
+      expect(result.violations[0].messageDe).toContain('[…]')
+      expect(result.violations[0].messageDe).not.toContain('Stadt Wien')
+    })
+
+    it('does not run datatype/pattern checks on the strings inside a structured value', async () => {
+      const ttl = makeTTL(prop('dct:temporal', `sh:datatype <${XSD}date> ; sh:pattern "^x$" ;`))
+      expect((await svc.validate(ttl, { 'dct:temporal': temporal }, config)).valid).toBe(true)
+    })
+
+    it('the shipped dcat-ap-3 shapes accept publisher, contact point and temporal coverage as structured values', async () => {
+      const ttl = readFileSync(resolve(__dirname, '../../public/shacl/dcat-ap-3.ttl'), 'utf-8')
+      const result = await svc.validate(ttl, {
+        'dct:title': [{ value: 'Testdatensatz', lang: 'de' }],
+        'dct:description': [{ value: 'Beschreibung', lang: 'de' }],
+        'dct:publisher': publisher,
+        'dcat:contactPoint': contactPoint,
+        'dct:temporal': temporal,
+      }, config)
+      const ids = result.violations.map(v => v.fieldId)
+      expect(ids).not.toContain('dct:publisher')
+      expect(ids).not.toContain('dcat:contactPoint')
+      expect(ids).not.toContain('dct:temporal')
     })
   })
 

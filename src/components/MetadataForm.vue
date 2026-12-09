@@ -326,11 +326,11 @@ const showReport      = ref(false)
 const validating      = ref(false)
 
 async function runValidation() {
-  const standard = props.config?.standard
-  if (!standard) return
+  const shapes = props.config?.shaclSource || props.config?.standard
+  if (!shapes) return
   validating.value = true
   try {
-    const ttl = await fetch(assetUrl(`shacl/${standard}.ttl`)).then(r => r.text())
+    const ttl = await fetch(assetUrl(`shacl/${shapes}.ttl`)).then(r => r.text())
     const svc = new SHACLValidationService()
     const result = await svc.validate(ttl, props.modelValue, props.config)
     shaclViolations.value = result.violations
