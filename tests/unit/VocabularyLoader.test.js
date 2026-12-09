@@ -53,6 +53,22 @@ describe('VocabularyLoader', () => {
       global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 503, json: () => Promise.resolve({}) })
       await expect(loader.load('http://bad.source')).rejects.toThrow('Failed to load vocabulary')
     })
+
+    it('uses the fallback when the primary source answers in a shape it cannot read', async () => {
+      const loader = makeLoader()
+      const fallbackData = [{ value: 'http://fb.com', label: { de: 'Fallback' } }]
+      global.fetch = vi.fn()
+        .mockResolvedValueOnce({ ok: true, status: 200, json: () => Promise.resolve({ unexpected: 'shape' }) })
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(fallbackData) })
+      const result = await loader.load('http://primary.odd', 'http://fallback.ok')
+      expect(result).toEqual(fallbackData)
+    })
+
+    it('throws (so the caller reports a vocab warning) when a source yields no entries and has no fallback', async () => {
+      const loader = makeLoader()
+      mockFetch([])
+      await expect(loader.load('http://empty.source')).rejects.toThrow('no usable entries')
+    })
   })
 
   describe('_normalize', () => {
