@@ -96,3 +96,32 @@ describe('MetadataForm cssClass', () => {
     expect(w.find('.metadata-form').classes()).not.toContain('null')
   })
 })
+
+describe('MetadataForm draftAction', () => {
+  const valid = { modelValue: { 'dct:title': 'Titel' } }
+
+  it('renders no draft button by default', () => {
+    const w = makeWrapper(valid)
+    expect(w.find('.btn-export-draft').exists()).toBe(false)
+  })
+
+  it('renders the draft button with its default and overridable label', () => {
+    expect(makeWrapper({ ...valid, draftAction: true }).find('.btn-export-draft').text()).toBe('Als Entwurf speichern')
+    expect(makeWrapper({ ...valid, draftAction: true, lang: 'en' }).find('.btn-export-draft').text()).toBe('Save as draft')
+    const w = makeWrapper({ ...valid, draftAction: true, labels: { exportDraft: 'Entwurf!' } })
+    expect(w.find('.btn-export-draft').text()).toBe('Entwurf!')
+  })
+
+  it('emits export with draft: true from the draft button and draft: false from the export button', async () => {
+    const w = makeWrapper({ ...valid, draftAction: true })
+    await w.find('.btn-export-draft').trigger('click')
+    await w.find('.btn-export').trigger('click')
+    expect(w.emitted('export')).toEqual([[{ draft: true }], [{ draft: false }]])
+  })
+
+  it('emits export with draft: false when there is no draft button', async () => {
+    const w = makeWrapper(valid)
+    await w.find('.btn-export').trigger('click')
+    expect(w.emitted('export')).toEqual([[{ draft: false }]])
+  })
+})

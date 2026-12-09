@@ -135,10 +135,18 @@
             {{ validating ? '…' : label('validate', { de: DEFAULTS.de['btn.validate'], en: DEFAULTS.en['btn.validate'] }) }}
           </button>
           <button
+            v-if="draftAction"
+            class="btn-export-draft"
+            type="button"
+            :disabled="!isValid"
+            :class="{ disabled: !isValid }"
+            @click="handleExport({ draft: true })"
+          >{{ label('exportDraft', { de: DEFAULTS.de['btn.exportDraft'], en: DEFAULTS.en['btn.exportDraft'] }) }}</button>
+          <button
             class="btn-export"
             :disabled="!isValid"
             :class="{ disabled: !isValid }"
-            @click="handleExport"
+            @click="handleExport()"
           >{{ label('export', { de: DEFAULTS.de['btn.export'], en: DEFAULTS.en['btn.export'] }) }}</button>
         </div>
         <ValidationReport
@@ -183,10 +191,18 @@
           {{ validating ? '…' : label('validate', { de: DEFAULTS.de['btn.validate'], en: DEFAULTS.en['btn.validate'] }) }}
         </button>
         <button
+          v-if="draftAction"
+          class="btn-export-draft"
+          type="button"
+          :disabled="!isValid"
+          :class="{ disabled: !isValid }"
+          @click="handleExport({ draft: true })"
+        >{{ label('exportDraft', { de: DEFAULTS.de['btn.exportDraft'], en: DEFAULTS.en['btn.exportDraft'] }) }}</button>
+        <button
           class="btn-export"
           :disabled="!isValid"
           :class="{ disabled: !isValid }"
-          @click="handleExport"
+          @click="handleExport()"
         >{{ label('export', { de: DEFAULTS.de['btn.export'], en: DEFAULTS.en['btn.export'] }) }}</button>
       </div>
       <ValidationReport
@@ -243,6 +259,14 @@ const props = defineProps({
   labels: {
     type: Object,
     default: () => ({})
+  },
+  // Adds a second submit button ("Als Entwurf speichern", label key
+  // `exportDraft`) next to the export button. Both emit `export` with
+  // `{ draft }` telling which one was used - e.g. to save the record as
+  // non-public draft vs. publish it.
+  draftAction: {
+    type: Boolean,
+    default: false
   },
   // Opaque embedding-app context, forwarded to distribution-editor fields'
   // file-upload handler - see FileUploadConfig/FileUploader.setUploadHandler.
@@ -329,7 +353,7 @@ async function navigateToField({ fieldId, groupId }) {
   el?.querySelector('input,textarea,select')?.focus()
 }
 
-function handleExport() {
+function handleExport({ draft = false } = {}) {
   if (!isValid.value) return
   // Save values of all "remember" fields before exporting
   const fields = props.config?.fields || {}
@@ -338,7 +362,7 @@ function handleExport() {
       suggestionsStore.save(id, props.modelValue[id])
     }
   }
-  emit('export')
+  emit('export', { draft })
 }
 
 // Wizard state
@@ -534,6 +558,22 @@ function formatValue(field) {
   background: #a0b4c5;
   cursor: not-allowed;
   opacity: 0.7;
+}
+
+.btn-export-draft {
+  background: var(--color-surface-alt);
+  color: var(--color-primary);
+  border: 1px solid var(--color-primary);
+  padding: 0.7rem 1.5rem;
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-base);
+  cursor: pointer;
+  font-weight: 500;
+}
+.btn-export-draft:hover:not(.disabled) { background: var(--color-primary-bg); }
+.btn-export-draft.disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .btn-validate {

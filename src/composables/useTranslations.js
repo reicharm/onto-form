@@ -31,6 +31,7 @@ const DEFAULTS = {
     'form.validation-hint': 'Bitte alle Fehler beheben.',
     'btn.validate': 'SHACL prüfen',
     'btn.export': 'Export JSON-LD / Turtle',
+    'btn.exportDraft': 'Als Entwurf speichern',
     // RepeatableField
     'btn.add': 'Hinzufügen',
     'btn.remove': 'Entfernen',
@@ -132,6 +133,7 @@ const DEFAULTS = {
     'form.validation-hint': 'Please fix all errors.',
     'btn.validate': 'SHACL validate',
     'btn.export': 'Export JSON-LD / Turtle',
+    'btn.exportDraft': 'Save as draft',
     // RepeatableField
     'btn.add': 'Add',
     'btn.remove': 'Remove',

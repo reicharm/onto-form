@@ -260,7 +260,23 @@ const rdfxml  = await exporter.toRDFXML(formData.value, formConfig)
 
 - Jeder Schlüssel kann entweder ein einfacher String (für beide Sprachen) oder ein `{ de, en }`-Objekt sein.
 - Fehlt ein Schlüssel in `labels`, wird der eingebaute Default für die aktuelle Sprache verwendet.
-- Bekannte Schlüssel: `validate`, `validateAriaLabel`, `export`. Weitere können bei Bedarf in `MetadataForm.vue` (Funktion `label()`) ergänzt werden.
+- Bekannte Schlüssel: `validate`, `validateAriaLabel`, `export`, `exportDraft`. Weitere können bei Bedarf in `MetadataForm.vue` (Funktion `label()`) ergänzt werden.
+
+## 6b. Zweiter Absende-Button (`draftAction`-Prop)
+
+Mit `draft-action` zeigt `MetadataForm` neben dem Export-Button einen zweiten Button (Default „Als Entwurf speichern“, Label-Schlüssel `exportDraft`). Beide sind nur bei gültigem Formular aktiv und lösen dasselbe `export`-Event aus – mit `{ draft: true }` bzw. `{ draft: false }`, damit die einbettende Anwendung z. B. zwischen „nicht öffentlich speichern“ und „veröffentlichen“ unterscheiden kann:
+
+```vue
+<MetadataForm
+  v-model="formData"
+  :config="formConfig"
+  draft-action
+  :labels="{ export: 'Datensatz veröffentlichen' }"
+  @export="({ draft }) => save({ public: !draft })"
+/>
+```
+
+Ohne `draft-action` gibt es nur den Export-Button; `export` liefert dann immer `{ draft: false }`.
 
 ---
 
