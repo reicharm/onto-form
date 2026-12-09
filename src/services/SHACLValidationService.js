@@ -9,8 +9,12 @@
  * ───────────────────
  *   sh:minCount   — required fields
  *   sh:maxCount   — max cardinality
- *   sh:nodeKind   sh:IRI     → value must look like a URI
- *                 sh:Literal → value must NOT look like a URI
+ *   sh:nodeKind   sh:IRI            → value must be a URI
+ *                 sh:Literal        → value must NOT be a URI or a structured value
+ *                 sh:BlankNodeOrIRI → value must be a URI or a structured value
+ *                 sh:BlankNode      → value must be a structured value
+ *     A structured (sub-object) value is exported as a blank node - see
+ *     RDFExporter - so it is checked as one, not by its inner strings.
  *   sh:datatype   xsd:anyURI → valid URI
  *                 xsd:date   → valid date string
  *   sh:pattern    — JavaScript RegExp test
@@ -82,20 +86,15 @@ export class SHACLValidationService {
       }
 
       // ── sh:nodeKind ────────────────────────────────────────────────────────
-      if (prop.nodeKind === `${SH}IRI`) {
-        const bad = stringValues(value).filter(v => !isAbsoluteURI(v))
+      const allowedKinds = NODE_KINDS[prop.nodeKind]
+      if (allowedKinds) {
+        const bad = nodeTerms(value).filter(term => !allowedKinds.includes(term.kind))
         if (bad.length) {
+          const kindName = prop.nodeKind.slice(SH.length)
+          const shown = bad.slice(0, 2).map(term => term.kind === 'bnode' ? '[…]' : term.text).join(', ')
           violations.push(violation(ctx, prop.severity, 'nodeKind',
-            `Wert muss eine URI sein (sh:nodeKind sh:IRI). Ungültig: ${bad.slice(0, 2).join(', ')}`,
-            `Value must be a URI (sh:nodeKind sh:IRI). Invalid: ${bad.slice(0, 2).join(', ')}`
-          ))
-        }
-      } else if (prop.nodeKind === `${SH}Literal`) {
-        const bad = stringValues(value).filter(v => isAbsoluteURI(v))
-        if (bad.length) {
-          violations.push(violation(ctx, prop.severity, 'nodeKind',
-            `Wert darf keine URI sein (sh:nodeKind sh:Literal).`,
-            `Value must not be a URI (sh:nodeKind sh:Literal).`
+            `${NODE_KIND_TEXT[kindName]?.de ?? `Ungültige Knotenart (sh:nodeKind sh:${kindName}).`} Ungültig: ${shown}`,
+            `${NODE_KIND_TEXT[kindName]?.en ?? `Invalid node kind (sh:nodeKind sh:${kindName}).`} Invalid: ${shown}`
           ))
         }
       }
@@ -167,6 +166,49 @@ export class SHACLValidationService {
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
+// Which RDF term kinds each sh:nodeKind accepts.
+const NODE_KINDS = {
+  [`${SH}IRI`]:                ['iri'],
+  [`${SH}Literal`]:            ['literal'],
+  [`${SH}BlankNode`]:          ['bnode'],
+  [`${SH}BlankNodeOrIRI`]:     ['bnode', 'iri'],
+  [`${SH}BlankNodeOrLiteral`]: ['bnode', 'literal'],
+  [`${SH}IRIOrLiteral`]:       ['iri', 'literal'],
+}
+
+const NODE_KIND_TEXT = {
+  IRI:            { de: 'Wert muss eine URI sein (sh:nodeKind sh:IRI).', en: 'Value must be a URI (sh:nodeKind sh:IRI).' },
+  Literal:        { de: 'Wert darf keine URI sein (sh:nodeKind sh:Literal).', en: 'Value must not be a URI (sh:nodeKind sh:Literal).' },
+  BlankNodeOrIRI: { de: 'Wert muss eine URI oder eine strukturierte Angabe sein (sh:nodeKind sh:BlankNodeOrIRI).', en: 'Value must be a URI or a structured value (sh:nodeKind sh:BlankNodeOrIRI).' },
+}
+
+/**
+ * The RDF terms a field value is exported as (mirrors RDFExporter's
+ * buildObjects): a sub-object (keys like "foaf:name") is a blank node, a
+ * { value, lang } item or a language map is a literal, a string is an IRI
+ * when it is an absolute URI and a literal otherwise.
+ */
+function nodeTerms(value) {
+  if (value == null || value === '') return []
+  if (Array.isArray(value)) return value.flatMap(nodeTerms)
+  if (typeof value === 'object') {
+    if ('value' in value) return value.value ? [{ kind: 'literal', text: String(value.value) }] : []
+    if (isSubObject(value)) return hasSubValue(value) ? [{ kind: 'bnode', text: '' }] : []
+    return Object.values(value).filter(v => v).map(v => ({ kind: 'literal', text: String(v) }))
+  }
+  const text = String(value)
+  if (!text.trim()) return []
+  return [{ kind: isAbsoluteURI(text) ? 'iri' : 'literal', text }]
+}
+
+function isSubObject(v) {
+  return typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).some(k => k.includes(':'))
+}
+
+function hasSubValue(obj) {
+  return Object.entries(obj).some(([k, v]) => k !== 'rdf:type' && k.includes(':') && nodeTerms(v).length > 0)
+}
+
 function violation(ctx, rawSeverity, constraint, messageDe, messageEn) {
   return {
     fieldId:    ctx.fieldId,
@@ -210,11 +252,13 @@ function stringValues(value) {
     return value.flatMap(v => {
       if (!v) return []
       if (typeof v === 'object' && 'value' in v) return v.value ? [v.value] : []
+      if (isSubObject(v)) return []
       if (typeof v === 'object') return Object.values(v).filter(x => typeof x === 'string' && x)
       return [String(v)]
     })
   }
   if (typeof value === 'object') {
+    if (isSubObject(value)) return []
     return Object.values(value).filter(v => typeof v === 'string' && v)
   }
   return [String(value)]
