@@ -382,7 +382,7 @@ Typischer Anwendungsfall: automatisch berechnete Metadaten (z. B. Erstellungsdat
 ```
 
 - `optionsSource`: primäre URL (Web-API oder lokaler Pfad)
-- `optionsSourceFallback`: Fallback, falls primäre Quelle fehlschlägt (z. B. CORS-Fehler)
+- `optionsSourceFallback`: Fallback, falls primäre Quelle fehlschlägt (z. B. CORS-Fehler) oder keine verwertbaren Einträge liefert (unbekanntes Antwortformat, leere Liste)
 
 Externe Optionen werden beim Laden der Konfiguration parallel aufgelöst und gecacht. Inline-`options` werden **nach** den geladenen Optionen angehängt.
 

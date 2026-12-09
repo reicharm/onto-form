@@ -11,6 +11,10 @@ export class VocabularyLoader {
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       const data = await response.json()
       const options = this._normalize(data)
+      // A response in a shape _normalize doesn't know (or simply empty)
+      // yields no options - treat it like a failed request, so the fallback
+      // (or a vocab warning) kicks in instead of an empty select.
+      if (!options.length) throw new Error('no usable entries')
       this._cache.set(source, options)
       return options
     } catch (err) {
