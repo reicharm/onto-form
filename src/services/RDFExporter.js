@@ -194,8 +194,24 @@ function xmlProperty(pred, node, indent) {
   return `${pad}<${pred}>\n${pad}  <${tag}>\n${inner}\n${pad}  </${tag}>\n${pad}</${pred}>`
 }
 
+// Host apps pass the resolved config straight through —
+// exporter.toTurtle(formData, formConfig) — so rootClass, the SHACL document's
+// prefixes and the field metadata (numeric datatypes) all come from it. The
+// positional form (standard, rootClass, prefixes, fields) stays supported.
+function exportOptions(standardOrConfig, rootClass, prefixes, fields) {
+  if (standardOrConfig && typeof standardOrConfig === 'object') {
+    return {
+      rootClass: standardOrConfig.rootClass || 'dcat:Dataset',
+      prefixes: standardOrConfig.prefixes,
+      fields: standardOrConfig.fields
+    }
+  }
+  return { rootClass, prefixes, fields }
+}
+
 export class RDFExporter {
-  toJSONLD(formData, standard, rootClass = 'dcat:Dataset', prefixes, fields) {
+  toJSONLD(formData, standardOrConfig, rootClass = 'dcat:Dataset', prefixes, fields) {
+    ;({ rootClass, prefixes, fields } = exportOptions(standardOrConfig, rootClass, prefixes, fields))
     const context = { ...CONTEXT }
     for (const [prefix, ns] of Object.entries(prefixes || {})) {
       if (ns) context[prefix] = ns
@@ -209,7 +225,8 @@ export class RDFExporter {
     return JSON.stringify(doc, null, 2)
   }
 
-  toRDFXML(formData, standard, rootClass = 'dcat:Dataset', prefixes, fields) {
+  toRDFXML(formData, standardOrConfig, rootClass = 'dcat:Dataset', prefixes, fields) {
+    ;({ rootClass, prefixes, fields } = exportOptions(standardOrConfig, rootClass, prefixes, fields))
     const nsMap = mergePrefixes({
       rdf: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
       dct: 'http://purl.org/dc/terms/',
@@ -241,7 +258,8 @@ export class RDFExporter {
     ].join('\n')
   }
 
-  toTurtle(formData, standard, rootClass = 'dcat:Dataset', docPrefixes, fields) {
+  toTurtle(formData, standardOrConfig, rootClass = 'dcat:Dataset', docPrefixes, fields) {
+    ;({ rootClass, prefixes: docPrefixes, fields } = exportOptions(standardOrConfig, rootClass, docPrefixes, fields))
     const nsMap = mergePrefixes({
       dct: 'http://purl.org/dc/terms/',
       dcat: 'http://www.w3.org/ns/dcat#',
