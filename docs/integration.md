@@ -241,6 +241,8 @@ const rdfxml  = await exporter.toRDFXML(formData.value, formConfig)
 
 `formConfig` ist das Ergebnis von `FormConfigResolver.resolve()`. Der Exporter liest daraus alles, was er braucht: `rootClass` (Typ des Wurzelknotens), `prefixes` (die `@prefix`-Deklarationen des SHACL-Dokuments, z. B. `dzg:`) und `fields` (Feldkonfiguration — daraus kennt er den exakten XSD-Datentyp numerischer Felder wie `dcat:byteSize`, die als `"1"^^xsd:nonNegativeInteger` ausgegeben werden). **Übergeben Sie deshalb immer die aufgelöste Config** und nicht nur die Formulardaten bzw. einen `standard`-String: ohne `fields` werden Zahlen als untypisierte Literale exportiert, ohne `prefixes` fehlen die Namespace-Deklarationen eigener Profile.
 
+Ruft man den Exporter ohne Feldmetadaten auf, gibt er einmalig eine Warnung in der Konsole aus (`[RDFExporter] No field metadata was passed …`), damit ein falscher Aufruf nicht unbemerkt als normaler, nur untypisierter Export durchgeht.
+
 Gleichwertig ist die Positionsform `toTurtle(formData, standard, rootClass, prefixes, fields)` (so ruft `ExportPanel` den Exporter auf).
 
 ---

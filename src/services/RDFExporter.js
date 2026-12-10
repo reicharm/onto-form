@@ -198,20 +198,32 @@ function xmlProperty(pred, node, indent) {
 // exporter.toTurtle(formData, formConfig) — so rootClass, the SHACL document's
 // prefixes and the field metadata (numeric datatypes) all come from it. The
 // positional form (standard, rootClass, prefixes, fields) stays supported.
-function exportOptions(standardOrConfig, rootClass, prefixes, fields) {
+function exportOptions(formData, standardOrConfig, rootClass, prefixes, fields) {
   if (standardOrConfig && typeof standardOrConfig === 'object') {
-    return {
-      rootClass: standardOrConfig.rootClass || 'dcat:Dataset',
-      prefixes: standardOrConfig.prefixes,
-      fields: standardOrConfig.fields
-    }
+    rootClass = standardOrConfig.rootClass || 'dcat:Dataset'
+    prefixes = standardOrConfig.prefixes
+    fields = standardOrConfig.fields
   }
+  warnIfNoFieldMetadata(formData, fields)
   return { rootClass, prefixes, fields }
+}
+
+// Without field metadata a wrong call looks like a normal export (numbers just
+// come out untyped), so say so — once, not on every export.
+let warnedNoFieldMetadata = false
+function warnIfNoFieldMetadata(formData, fields) {
+  if (fields !== undefined || warnedNoFieldMetadata || !Object.keys(formData || {}).length) return
+  warnedNoFieldMetadata = true
+  console.warn(
+    '[RDFExporter] No field metadata was passed: numeric values are exported as untyped ' +
+    'literals and custom prefixes are not declared. Pass the resolved config, e.g. ' +
+    'exporter.toTurtle(formData, formConfig).'
+  )
 }
 
 export class RDFExporter {
   toJSONLD(formData, standardOrConfig, rootClass = 'dcat:Dataset', prefixes, fields) {
-    ;({ rootClass, prefixes, fields } = exportOptions(standardOrConfig, rootClass, prefixes, fields))
+    ;({ rootClass, prefixes, fields } = exportOptions(formData, standardOrConfig, rootClass, prefixes, fields))
     const context = { ...CONTEXT }
     for (const [prefix, ns] of Object.entries(prefixes || {})) {
       if (ns) context[prefix] = ns
@@ -226,7 +238,7 @@ export class RDFExporter {
   }
 
   toRDFXML(formData, standardOrConfig, rootClass = 'dcat:Dataset', prefixes, fields) {
-    ;({ rootClass, prefixes, fields } = exportOptions(standardOrConfig, rootClass, prefixes, fields))
+    ;({ rootClass, prefixes, fields } = exportOptions(formData, standardOrConfig, rootClass, prefixes, fields))
     const nsMap = mergePrefixes({
       rdf: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
       dct: 'http://purl.org/dc/terms/',
@@ -259,7 +271,7 @@ export class RDFExporter {
   }
 
   toTurtle(formData, standardOrConfig, rootClass = 'dcat:Dataset', docPrefixes, fields) {
-    ;({ rootClass, prefixes: docPrefixes, fields } = exportOptions(standardOrConfig, rootClass, docPrefixes, fields))
+    ;({ rootClass, prefixes: docPrefixes, fields } = exportOptions(formData, standardOrConfig, rootClass, docPrefixes, fields))
     const nsMap = mergePrefixes({
       dct: 'http://purl.org/dc/terms/',
       dcat: 'http://www.w3.org/ns/dcat#',

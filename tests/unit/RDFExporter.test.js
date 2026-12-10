@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { RDFExporter } from '../../src/services/RDFExporter.js'
 
 const exporter = new RDFExporter()
@@ -459,6 +459,32 @@ describe('RDFExporter', () => {
 
     it('a config without rootClass falls back to dcat:Dataset', () => {
       expect(exporter.toTurtle({}, { fields: {} })).toContain('a dcat:Dataset')
+    })
+  })
+  describe('warning when called without field metadata', () => {
+    const load = async () => {
+      vi.resetModules()
+      return new (await import('../../src/services/RDFExporter.js')).RDFExporter()
+    }
+
+    it('warns once, naming the fix, when data is exported without fields', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const ex = await load()
+      ex.toTurtle({ 'dcat:byteSize': 1 })
+      ex.toRDFXML({ 'dcat:byteSize': 1 }, 'dzg')
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn.mock.calls[0][0]).toContain('exporter.toTurtle(formData, formConfig)')
+      warn.mockRestore()
+    })
+
+    it('does not warn when fields are passed, or when there is no data', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const ex = await load()
+      ex.toTurtle({ 'dcat:byteSize': 1 }, { fields: {} })
+      ex.toTurtle({ 'dcat:byteSize': 1 }, 'dzg', 'dcat:Dataset', {}, {})
+      ex.toTurtle({})
+      expect(warn).not.toHaveBeenCalled()
+      warn.mockRestore()
     })
   })
 })
