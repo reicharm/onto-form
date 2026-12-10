@@ -9,7 +9,7 @@ import {
   FormConfigResolver, ViewConfigResolver, VocabularyLoader, RDFImporter, RDFExporter,
   SHACLValidationService, FileUploader,
   configure, assetUrl, BUILTIN_STANDARDS,
-  registerValidator, registerCompute, registerTransform, registerVisibility
+  registerValidator, registerCompute, registerTransform, registerVisibility, suggestionsStore
 } from '@reicharm/onto-form'
 import type {
   FormConfig, ViewConfig, FormData, FieldConfig, FormContext, LabelOverrides, ValidationResult
@@ -35,6 +35,11 @@ const standards: string[] = BUILTIN_STANDARDS.map(s => s.id)
 
 const app = createApp({})
 app.use(OntoFormPlugin)
+
+suggestionsStore.setUserContext({ 'dct:publisher': [{ 'foaf:name': 'Stadt Wien' }] })
+suggestionsStore.save('dct:publisher', { 'foaf:name': 'x' })
+suggestionsStore.clear('dct:publisher')
+suggestionsStore.setUserContext(null)
 
 // ── Resolve a config, with and without options ────────────────────────────────
 async function main(): Promise<void> {

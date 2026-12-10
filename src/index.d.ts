@@ -281,6 +281,22 @@ export declare class FileUploader {
   upload(file: File, config: FileUploadConfig, context?: FormContext | null): Promise<string>
 }
 
+/**
+ * Suggestions for fields with `"remember": true`: values saved from earlier
+ * exports (localStorage) plus values the embedding app provides itself.
+ */
+export declare const suggestionsStore: {
+  /** Suggestions from the embedding system, shown before the saved ones; null clears them. */
+  setUserContext(contextMap: Record<string, unknown[]> | null): void
+  get(fieldId: string): unknown[]
+  getFor(field: FieldConfig): unknown[]
+  save(fieldId: string, value: unknown): void
+  remove(fieldId: string, value: unknown): void
+  removeFor(field: FieldConfig, value: unknown): void
+  clear(fieldId: string): void
+  label(value: unknown): string
+}
+
 // ── Configuration functions ────────────────────────────────────────────────────
 
 export declare function configure(options?: ConfigureOptions): void

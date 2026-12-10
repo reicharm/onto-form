@@ -13,7 +13,7 @@ const FUNCTIONS = ['assetUrl', 'configure', 'registerCompute', 'registerTransfor
 describe('public API surface', () => {
   it('exports exactly the documented names', () => {
     expect(Object.keys(lib).sort()).toEqual(
-      [...COMPONENTS, ...CLASSES, ...FUNCTIONS, 'BUILTIN_STANDARDS', 'OntoFormPlugin'].sort()
+      [...COMPONENTS, ...CLASSES, ...FUNCTIONS, 'BUILTIN_STANDARDS', 'OntoFormPlugin', 'suggestionsStore'].sort()
     )
   })
 
@@ -38,6 +38,23 @@ describe('public API surface', () => {
       expect(fs.existsSync(`public/shacl/${id}.ttl`) || fs.existsSync(`public/config/ui-config.${id}.json`), id).toBe(true)
       expect(fs.existsSync(`public/config/ui-config.${id}.json`), `ui-config for ${id}`).toBe(true)
     }
+  })
+})
+
+describe('suggestionsStore (documented for embedding apps, so it must be importable)', () => {
+  it('takes suggestions from the host and returns them before saved ones', () => {
+    lib.suggestionsStore.setUserContext({ 'dct:publisher': [{ 'foaf:name': 'Stadt Wien' }] })
+    expect(lib.suggestionsStore.get('dct:publisher')[0]).toEqual({ 'foaf:name': 'Stadt Wien' })
+    lib.suggestionsStore.setUserContext(null)
+    expect(lib.suggestionsStore.get('dct:publisher')).toEqual([])
+  })
+
+  it('saves and clears values', () => {
+    lib.suggestionsStore.clear('dct:title')
+    lib.suggestionsStore.save('dct:title', 'Gespeichert')
+    expect(lib.suggestionsStore.get('dct:title')).toContain('Gespeichert')
+    lib.suggestionsStore.clear('dct:title')
+    expect(lib.suggestionsStore.get('dct:title')).toEqual([])
   })
 })
 

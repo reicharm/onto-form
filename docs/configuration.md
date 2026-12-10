@@ -529,7 +529,7 @@ Optionale Eigenschaft auf Feldern vom Typ `distribution`. Aktiviert ein Upload-W
 OntoForm verwaltet keine Zugangsdaten. Stattdessen registriert die einbettende Anwendung einmalig eine async Funktion, die vor jedem Upload die benötigten Auth-Header zurückgibt. OntoForm ruft diese Funktion auf und fügt die Header in den Request ein.
 
 ```js
-import { FileUploader } from 'onto-form/src/services/FileUploader.js'
+import { FileUploader } from '@reicharm/onto-form'
 
 // Einmalig beim Start der einbettenden Anwendung aufrufen:
 FileUploader.setAuthProvider(async (config) => {
@@ -616,7 +616,7 @@ Vorschläge werden beim Export automatisch in `localStorage` gespeichert (maxima
 Das einbettende System kann zusätzliche Vorschläge per Hook bereitstellen — z. B. aus dem Nutzerprofil oder einer Organisationsdatenbank. Diese erscheinen immer ganz oben in der Liste, noch vor den lokal gespeicherten Werten.
 
 ```js
-import { suggestionsStore } from 'onto-form/src/services/SuggestionsStore.js'
+import { suggestionsStore } from '@reicharm/onto-form'
 
 // Einmalig beim Start der einbettenden Anwendung:
 suggestionsStore.setUserContext({
@@ -644,7 +644,7 @@ Die Werte für `dct:publisher` und `dcat:contactPoint` können aus denselben Nut
 OntoForm speichert automatisch beim Export. Falls das einbettende System den Speichervorgang selbst steuert, kann es `save()` direkt aufrufen:
 
 ```js
-import { suggestionsStore } from 'onto-form/src/services/SuggestionsStore.js'
+import { suggestionsStore } from '@reicharm/onto-form'
 
 suggestionsStore.save('dct:publisher', formData['dct:publisher'])
 ```

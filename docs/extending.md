@@ -22,7 +22,7 @@ Eingebaute Namen können nicht überschrieben werden — bei einem Versuch wird 
 ### a) configure({ extend: { … } }) — alles auf einmal in main.js
 
 ```js
-import { configure } from 'onto-form'
+import { configure } from '@reicharm/onto-form'
 
 configure({
   assetsBaseUrl: '/assets/',
@@ -46,7 +46,7 @@ configure({
 ### b) Einzelne Registrierfunktionen
 
 ```js
-import { registerValidator, registerCompute, registerTransform, registerVisibility } from 'onto-form'
+import { registerValidator, registerCompute, registerTransform, registerVisibility } from '@reicharm/onto-form'
 
 registerValidator('isBundeslandCode', (value, lang) => { /* … */ })
 registerCompute('prefillPublisher', (formData, lang, fieldId) => { /* … */ })
@@ -75,10 +75,10 @@ host-app/src/
 `index.js`:
 
 ```js
-import { registerValidator } from 'onto-form'
-import { registerCompute }   from 'onto-form'
-import { registerTransform } from 'onto-form'
-import { registerVisibility } from 'onto-form'
+import { registerValidator } from '@reicharm/onto-form'
+import { registerCompute }   from '@reicharm/onto-form'
+import { registerTransform } from '@reicharm/onto-form'
+import { registerVisibility } from '@reicharm/onto-form'
 
 import * as validators from './validators.js'
 import * as computes   from './computes.js'

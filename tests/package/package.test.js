@@ -11,7 +11,7 @@ const EXPECTED_EXPORTS = [
   'BUILTIN_STANDARDS', 'DistributionModal', 'ExportPanel', 'FileUploader', 'FormConfigResolver', 'ImportPanel',
   'MetadataForm', 'MetadataViewer', 'OntoFormPlugin', 'OntoViewer', 'RDFExporter', 'RDFImporter',
   'SHACLValidationService', 'StandardSelector', 'ValidationReport', 'ViewConfigResolver', 'VocabularyLoader',
-  'assetUrl', 'configure', 'registerCompute', 'registerTransform', 'registerValidator', 'registerVisibility'
+  'assetUrl', 'configure', 'registerCompute', 'registerTransform', 'registerValidator', 'registerVisibility', 'suggestionsStore'
 ]
 
 let consumer

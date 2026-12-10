@@ -15,7 +15,7 @@ Like `MetadataForm`, the viewer is driven by:
 ### As a named import
 
 ```js
-import { OntoViewer } from 'onto-form'
+import { OntoViewer } from '@reicharm/onto-form'
 ```
 
 ### As a Vue plugin (recommended)
@@ -25,10 +25,10 @@ import { OntoViewer } from 'onto-form'
 ```js
 // main.js
 import { createApp } from 'vue'
-import { OntoFormPlugin, configure } from 'onto-form'
+import { OntoFormPlugin, configure } from '@reicharm/onto-form'
 import App from './App.vue'
 
-configure({ baseUrl: '/onto-form/' })   // path to public/ assets
+configure({ assetsBaseUrl: '/onto-form/' })   // path to public/ assets
 
 const app = createApp(App)
 app.use(OntoFormPlugin)
@@ -67,7 +67,7 @@ If you need to resolve the view config yourself (e.g. to pre-load it server-side
 ```vue
 <script setup>
 import { ref, onMounted } from 'vue'
-import { ViewConfigResolver } from 'onto-form'
+import { ViewConfigResolver } from '@reicharm/onto-form'
 
 const config = ref(null)
 onMounted(async () => {
@@ -415,7 +415,7 @@ The `componentMap` in `FieldGroupView.vue` maps field type strings to Vue compon
 The `ViewConfigResolver` is exported from `src/index.js` and can be instantiated directly if you need to pre-resolve a config, cache it, or pass it to multiple viewer instances:
 
 ```js
-import { ViewConfigResolver } from 'onto-form'
+import { ViewConfigResolver } from '@reicharm/onto-form'
 
 const resolver = new ViewConfigResolver()
 const config = await resolver.resolve('dcat-ap-at', { translations })
