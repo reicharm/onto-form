@@ -85,7 +85,7 @@ function buildObjects(key, value, field, ctx = {}) {
   }
 
   const text = String(value)
-  if (ctx.forceLiteral(key)) return [literal(text)]
+  if (ctx?.forceLiteral(key)) return [literal(text)]
   const numeric = numericDatatype(field)
   if (numeric) return [literal(text, { datatype: numeric })]
   if (isURI(value)) return [{ kind: 'iri', value: text }]
