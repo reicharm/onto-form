@@ -243,6 +243,18 @@ const rdfxml  = await exporter.toRDFXML(formData.value, formConfig)
 
 Gleichwertig ist die Positionsform `toTurtle(formData, standard, rootClass, prefixes, fields)` (so ruft `ExportPanel` den Exporter auf).
 
+Aus `fields` bestimmt der Exporter auch, **wie** ein einfacher Wert geschrieben wird – nach dem Feldtyp, nicht nach dem Aussehen des Werts:
+
+| Feldtyp | Ausgabe |
+| --- | --- |
+| `text`, `textarea`, `langstring` | Literal (auch wenn der Text wie eine URL oder ein Datum aussieht) – Ausnahme `dcat:mediaType`: eine vollständige IRI wird als IRI geschrieben |
+| `uri`, `select`, `multiselect`, `searchselect` | IRI; ein Wert, der keine gültige IRI ist (z. B. mit Leerzeichen), als Literal |
+| `date` | `xsd:date` (`JJJJ-MM-TT`) bzw. `xsd:dateTime` (mit Uhrzeit) |
+| `number` | Literal mit dem XSD-Datentyp des Felds |
+| `map` | `geo:wktLiteral` für WKT, sonst wie `uri` |
+
+`vcard:hasEmail` und `foaf:mbox` werden als `mailto:`-IRI geschrieben (der Importer entfernt das Schema für das Formular). Nur für Felder ohne Konfiguration wird der Typ wie bisher aus dem Wert abgeleitet – eine IRI mit Leerzeichen o. Ä. entsteht dabei nie.
+
 ---
 
 ## 6a. Eigene Beschriftungen (`labels`-Prop)

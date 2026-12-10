@@ -335,6 +335,63 @@ describe('RDFExporter', () => {
       expect(() => exporter.toJSONLD({ 'dcat:byteSize': 1024 })).not.toThrow()
     })
   })
+  describe('values typed by their field config (not guessed from the value)', () => {
+    const exporter = new RDFExporter()
+    const ttl = (data, fields) => exporter.toTurtle(data, 'dcat-ap-3', 'dcat:Dataset', undefined, fields)
+
+    it('text and textarea fields stay plain literals even when the value looks like a URI or a date', () => {
+      const out = ttl(
+        { 'dcat:version': '2024-03-01', 'adms:versionNotes': 'https://example.at/changelog ist die Quelle' },
+        { 'dcat:version': { type: 'text' }, 'adms:versionNotes': { type: 'textarea' } },
+      )
+      expect(out).toContain('dcat:version "2024-03-01" ;')
+      expect(out).toContain('adms:versionNotes "https://example.at/changelog ist die Quelle"')
+      expect(out).not.toContain('<https://example.at/changelog')
+    })
+
+    it('date fields: xsd:date for a date, xsd:dateTime when a time is included', () => {
+      const out = ttl(
+        { 'dct:issued': '2024-03-01T10:15:00', 'dct:modified': '2024-03-02' },
+        { 'dct:issued': { type: 'date' }, 'dct:modified': { type: 'date' } },
+      )
+      expect(out).toContain('dct:issued "2024-03-01T10:15:00"^^xsd:dateTime')
+      expect(out).toContain('dct:modified "2024-03-02"^^xsd:date')
+    })
+
+    it('uri and select fields are IRIs; an invalid IRI falls back to a literal instead of breaking the Turtle', () => {
+      const out = ttl(
+        { 'dcat:landingPage': 'https://example.at/page', 'dcat:theme': ['http://publications.europa.eu/resource/authority/data-theme/REGI'], 'foaf:page': 'https://example.at/a b' },
+        { 'dcat:landingPage': { type: 'uri' }, 'dcat:theme': { type: 'multiselect' }, 'foaf:page': { type: 'uri' } },
+      )
+      expect(out).toContain('dcat:landingPage <https://example.at/page>')
+      expect(out).toContain('dcat:theme <http://publications.europa.eu/resource/authority/data-theme/REGI>')
+      expect(out).toContain('foaf:page "https://example.at/a b"')
+    })
+
+    it('e-mail properties are written as mailto: IRIs (the importer strips the scheme)', () => {
+      const out = ttl(
+        { 'dcat:contactPoint': { 'vcard:fn': 'Stadt Wien', 'vcard:hasEmail': 'office@wien.gv.at' } },
+        { 'dcat:contactPoint': { type: 'object', subFields: [{ id: 'vcard:fn', type: 'text' }, { id: 'vcard:hasEmail', type: 'text' }] } },
+      )
+      expect(out).toContain('vcard:hasEmail <mailto:office@wien.gv.at>')
+      expect(out).toContain('vcard:fn "Stadt Wien"')
+    })
+
+    it('dcat:mediaType (a text field) is an IRI when a full IRI is entered, a literal otherwise', () => {
+      const fields = { 'dcat:mediaType': { type: 'text' } }
+      expect(ttl({ 'dcat:mediaType': 'https://www.iana.org/assignments/media-types/text/csv' }, fields))
+        .toContain('dcat:mediaType <https://www.iana.org/assignments/media-types/text/csv>')
+      expect(ttl({ 'dcat:mediaType': 'text/csv' }, fields)).toContain('dcat:mediaType "text/csv"')
+    })
+
+    it('without field config the value is still inferred - but never as an IRI containing whitespace', () => {
+      const out = ttl({ 'dcat:landingPage': 'https://example.at/page', 'dct:issued': '2024-03-01', 'dct:source': 'https://example.at/a b' }, {})
+      expect(out).toContain('dcat:landingPage <https://example.at/page>')
+      expect(out).toContain('dct:issued "2024-03-01"^^xsd:date')
+      expect(out).toContain('dct:source "https://example.at/a b"')
+    })
+  })
+
   describe('sub-objects are serialized recursively, like top-level fields', () => {
     const fields = {
       'dcat:distribution': {

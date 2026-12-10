@@ -52,6 +52,59 @@ function numericDatatype(field) {
   return field?.type === 'number' ? (field.datatype || 'xsd:decimal') : null
 }
 
+// An absolute URI that can be written as <…> in Turtle/RDF-XML - no
+// whitespace or characters Turtle forbids inside an IRI.
+function isSafeIRI(v) {
+  return isURI(v) && !/[\s<>"{}|\\^`]/.test(v)
+}
+
+// Properties whose value is an e-mail address held as a mailto: IRI in RDF;
+// RDFImporter strips the scheme for the form (SUBFIELD_CLEAN), this adds it back.
+const MAILTO_PROPS = new Set(['vcard:hasEmail', 'foaf:mbox'])
+
+// Free-text form fields whose RDF value is nonetheless a resource when the
+// user enters a full IRI (e.g. an IANA media type URI).
+const IRI_TEXT_PROPS = new Set(['dcat:mediaType'])
+
+// A plain (non-structured) value, typed by its field config when there is
+// one; heuristics (URI / date / WKT sniffing) only for fields without config.
+function scalarObject(key, text, field) {
+  const iriOrLiteral = () => isSafeIRI(text) ? [{ kind: 'iri', value: text }] : [literal(text)]
+
+  if (MAILTO_PROPS.has(key)) {
+    const addr = text.trim()
+    if (!/\s/.test(addr) && addr.includes('@')) {
+      return [{ kind: 'iri', value: addr.startsWith('mailto:') ? addr : `mailto:${addr}` }]
+    }
+    return [literal(text)]
+  }
+
+  switch (field?.type) {
+    case 'text':
+    case 'textarea':
+    case 'langstring':
+      return IRI_TEXT_PROPS.has(key) ? iriOrLiteral() : [literal(text)]
+    case 'uri':
+    case 'select':
+    case 'multiselect':
+    case 'searchselect':
+      return iriOrLiteral()
+    case 'date':
+      if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return [literal(text, { datatype: 'xsd:date' })]
+      if (/^\d{4}-\d{2}-\d{2}T/.test(text)) return [literal(text, { datatype: 'xsd:dateTime' })]
+      return [literal(text)]
+    case 'map':
+      if (isWKT(text)) return [literal(text, { datatype: GEO_WKT })]
+      return iriOrLiteral()
+  }
+
+  // No (or an unknown) field type: infer from the value, as before.
+  if (isSafeIRI(text)) return [{ kind: 'iri', value: text }]
+  if (isDate(text)) return [literal(text, { datatype: 'xsd:date' })]
+  if (isWKT(text)) return [literal(text, { datatype: GEO_WKT })]
+  return [literal(text)]
+}
+
 function subFieldOf(field, key) {
   return field?.subFields?.find(sf => sf.id === key)
 }
@@ -88,10 +141,7 @@ function buildObjects(key, value, field, ctx = {}) {
   if (ctx.forceLiteral) return [literal(text)]
   const numeric = numericDatatype(field)
   if (numeric) return [literal(text, { datatype: numeric })]
-  if (isURI(value)) return [{ kind: 'iri', value: text }]
-  if (isDate(value)) return [literal(text, { datatype: 'xsd:date' })]
-  if (isWKT(value)) return [literal(text, { datatype: GEO_WKT })]
-  return [literal(text)]
+  return scalarObject(key, text, field)
 }
 
 // dct:identifier is a repeatable field in some profiles (stored as an array),
