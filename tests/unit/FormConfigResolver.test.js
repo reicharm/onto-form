@@ -104,6 +104,23 @@ describe('FormConfigResolver', () => {
     resolver = new FormConfigResolver()
   })
 
+  it('carries the shapes file\'s property constraints (shapeConstraints) for the exporter', async () => {
+    const shapesTtl = `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix dcat: <http://www.w3.org/ns/dcat#> .
+@prefix vcard: <http://www.w3.org/2006/vcard/ns#> .
+<urn:KindShape> a sh:NodeShape ; sh:targetClass vcard:Kind ;
+  sh:property [ sh:path vcard:hasEmail ; sh:nodeKind sh:IRI ] .`
+    global.fetch = makeFetchOk({
+      '/shacl/test.ttl': shapesTtl,
+      '/config/ui-config.test.json': UI_CONFIG
+    })
+    const result = await resolver.resolve('test')
+    expect(result.shapeConstraints.shapes['urn:KindShape']).toMatchObject({
+      targetClasses: ['vcard:Kind'],
+      props: { 'vcard:hasEmail': { nodeKind: 'IRI', datatypes: [], classes: [], nodes: [] } },
+    })
+  })
+
   describe('merging SHACL fields with UI config', () => {
     it('UI values override SHACL values for the same field', async () => {
       global.fetch = makeFetchOk({

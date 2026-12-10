@@ -71,6 +71,8 @@ const props = defineProps({
   rootClass: { type: String, default: 'dcat:Dataset' },
   prefixes: { type: Object, default: () => ({}) },
   fields: { type: Object, default: () => ({}) },
+  // Resolved config's shapeConstraints - values are typed as the shapes require.
+  shapeConstraints: { type: Object, default: null },
   lang: String,
   preview: { type: Boolean, default: false }
 })
@@ -80,9 +82,9 @@ const activeTab = ref('jsonld')
 const copied    = ref(false)
 const exporter  = new RDFExporter()
 
-const jsonld = computed(() => exporter.toJSONLD(props.formData, props.standard, props.rootClass, props.prefixes, props.fields))
-const turtle = computed(() => exporter.toTurtle(props.formData, props.standard, props.rootClass, props.prefixes, props.fields))
-const rdfxml = computed(() => exporter.toRDFXML(props.formData, props.standard, props.rootClass, props.prefixes, props.fields))
+const jsonld = computed(() => exporter.toJSONLD(props.formData, props.standard, props.rootClass, props.prefixes, props.fields, props.shapeConstraints))
+const turtle = computed(() => exporter.toTurtle(props.formData, props.standard, props.rootClass, props.prefixes, props.fields, props.shapeConstraints))
+const rdfxml = computed(() => exporter.toRDFXML(props.formData, props.standard, props.rootClass, props.prefixes, props.fields, props.shapeConstraints))
 
 const currentContent = computed(() => {
   if (activeTab.value === 'jsonld') return jsonld.value

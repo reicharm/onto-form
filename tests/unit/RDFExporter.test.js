@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { RDFExporter } from '../../src/services/RDFExporter.js'
+import { extractShapeConstraints } from '../../src/services/ShapeConstraints.js'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 const exporter = new RDFExporter()
 
@@ -368,20 +371,13 @@ describe('RDFExporter', () => {
       expect(out).toContain('foaf:page "https://example.at/a b"')
     })
 
-    it('e-mail properties are written as mailto: IRIs (the importer strips the scheme)', () => {
+    it('without shape constraints, text fields stay literals (e-mail, media type URL)', () => {
       const out = ttl(
-        { 'dcat:contactPoint': { 'vcard:fn': 'Stadt Wien', 'vcard:hasEmail': 'office@wien.gv.at' } },
-        { 'dcat:contactPoint': { type: 'object', subFields: [{ id: 'vcard:fn', type: 'text' }, { id: 'vcard:hasEmail', type: 'text' }] } },
+        { 'vcard:hasEmail': 'office@wien.gv.at', 'dcat:mediaType': 'https://www.iana.org/assignments/media-types/text/csv' },
+        { 'vcard:hasEmail': { type: 'text' }, 'dcat:mediaType': { type: 'text' } },
       )
-      expect(out).toContain('vcard:hasEmail <mailto:office@wien.gv.at>')
-      expect(out).toContain('vcard:fn "Stadt Wien"')
-    })
-
-    it('dcat:mediaType (a text field) is an IRI when a full IRI is entered, a literal otherwise', () => {
-      const fields = { 'dcat:mediaType': { type: 'text' } }
-      expect(ttl({ 'dcat:mediaType': 'https://www.iana.org/assignments/media-types/text/csv' }, fields))
-        .toContain('dcat:mediaType <https://www.iana.org/assignments/media-types/text/csv>')
-      expect(ttl({ 'dcat:mediaType': 'text/csv' }, fields)).toContain('dcat:mediaType "text/csv"')
+      expect(out).toContain('vcard:hasEmail "office@wien.gv.at"')
+      expect(out).toContain('dcat:mediaType "https://www.iana.org/assignments/media-types/text/csv"')
     })
 
     it('without field config the value is still inferred - but never as an IRI containing whitespace', () => {
@@ -389,6 +385,76 @@ describe('RDFExporter', () => {
       expect(out).toContain('dcat:landingPage <https://example.at/page>')
       expect(out).toContain('dct:issued "2024-03-01"^^xsd:date')
       expect(out).toContain('dct:source "https://example.at/a b"')
+    })
+  })
+
+  describe('values typed by the SHACL shapes (same file the server validates with)', () => {
+    const SHAPES = `
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix dcat: <http://www.w3.org/ns/dcat#> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix vcard: <http://www.w3.org/2006/vcard/ns#> .
+@prefix ex: <http://example.org/shapes/> .
+
+ex:DatasetShape a sh:NodeShape ; sh:targetClass dcat:Dataset ;
+  sh:property [ sh:path dct:modified ; sh:or ( [ sh:datatype xsd:date ] [ sh:datatype xsd:dateTime ] ) ] ;
+  sh:property [ sh:path dct:issued ; sh:datatype xsd:dateTime ] ;
+  sh:property [ sh:path dcat:contactPoint ; sh:class vcard:Kind ] ;
+  sh:property [ sh:path dcat:distribution ; sh:node ex:DistributionShape ] .
+ex:KindShape a sh:NodeShape ; sh:targetClass vcard:Kind ;
+  sh:property [ sh:path vcard:hasEmail ; sh:nodeKind sh:IRI ] ;
+  sh:property [ sh:path vcard:hasTelephone ; sh:nodeKind sh:IRI ] ;
+  sh:property [ sh:path vcard:fn ; sh:nodeKind sh:Literal ] .
+ex:DistributionShape a sh:NodeShape ;
+  sh:property [ sh:path dcat:mediaType ; sh:nodeKind sh:IRI ] ;
+  sh:property [ sh:path dcat:byteSize ; sh:datatype xsd:nonNegativeInteger ] .
+`
+    const fields = {
+      'dcat:contactPoint': { type: 'object', subFields: [{ id: 'vcard:fn', type: 'text' }, { id: 'vcard:hasEmail', type: 'text' }, { id: 'vcard:hasTelephone', type: 'text' }] },
+      'dcat:distribution': { type: 'distribution-editor', subFields: [{ id: 'dcat:mediaType', type: 'text' }, { id: 'dcat:byteSize', type: 'text' }] },
+      'dct:modified': { type: 'text' },
+      'dct:issued': { type: 'date' },
+    }
+
+    it('nested nodes use their class / sh:node shape: e-mail -> mailto:, phone -> tel:, media type -> IRI', async () => {
+      const constraints = await extractShapeConstraints(SHAPES)
+      const out = new RDFExporter().toTurtle({
+        'dcat:contactPoint': { 'rdf:type': 'vcard:Organization', 'vcard:fn': 'https://www.wien.gv.at', 'vcard:hasEmail': 'office@wien.gv.at', 'vcard:hasTelephone': '+43 1 4000 0' },
+        'dcat:distribution': [{ 'dcat:mediaType': 'https://www.iana.org/assignments/media-types/text/csv', 'dcat:byteSize': '1024' }],
+      }, 'dcat-ap-3', 'dcat:Dataset', undefined, fields, constraints)
+      expect(out).toContain('vcard:hasEmail <mailto:office@wien.gv.at>')
+      expect(out).toContain('vcard:hasTelephone <tel:+43140000>')
+      expect(out).toContain('vcard:fn "https://www.wien.gv.at"')
+      expect(out).toContain('dcat:mediaType <https://www.iana.org/assignments/media-types/text/csv>')
+      expect(out).toContain('dcat:byteSize "1024"^^xsd:nonNegativeInteger')
+    })
+
+    it('datatypes come from the shape, incl. sh:or alternatives - even for a text field', async () => {
+      const constraints = await extractShapeConstraints(SHAPES)
+      const ex = new RDFExporter()
+      const out = (data) => ex.toTurtle(data, 'dcat-ap-3', 'dcat:Dataset', undefined, fields, constraints)
+      expect(out({ 'dct:modified': '2024-03-01' })).toContain('dct:modified "2024-03-01"^^xsd:date')
+      expect(out({ 'dct:modified': '2024-03-01T10:15:00' })).toContain('dct:modified "2024-03-01T10:15:00"^^xsd:dateTime')
+      // Only xsd:dateTime allowed: a plain date becomes midnight of that day.
+      expect(out({ 'dct:issued': '2024-03-01' })).toContain('dct:issued "2024-03-01T00:00:00"^^xsd:dateTime')
+    })
+
+    it('the resolved config (shapeConstraints) is picked up when passed as the second argument', async () => {
+      const config = { rootClass: 'dcat:Dataset', fields, shapeConstraints: await extractShapeConstraints(SHAPES) }
+      const out = new RDFExporter().toTurtle({ 'dcat:contactPoint': { 'vcard:hasEmail': 'office@wien.gv.at' } }, config)
+      expect(out).toContain('vcard:hasEmail <mailto:office@wien.gv.at>')
+    })
+
+    it('with the shipped dzg shapes, a contact e-mail is written as mailto: (dzg requires an IRI)', async () => {
+      const ttlShapes = readFileSync(resolve(__dirname, '../../public/shacl/dzg.ttl'), 'utf-8')
+      const constraints = await extractShapeConstraints(ttlShapes)
+      const out = new RDFExporter().toTurtle(
+        { 'dcat:contactPoint': { 'vcard:fn': 'Stadt Wien', 'vcard:hasEmail': 'office@wien.gv.at' } },
+        'dzg', 'dcat:Dataset', undefined, fields, constraints,
+      )
+      expect(out).toContain('vcard:hasEmail <mailto:office@wien.gv.at>')
+      expect(out).toContain('vcard:fn "Stadt Wien"')
     })
   })
 

@@ -1,4 +1,6 @@
 import { isURI, isDate, isWKT } from './rdfTypeUtils.js'
+import { propsForNode } from './ShapeConstraints.js'
+import { compactIRI } from './rdfUtils.js'
 import { expandXsdDatatype } from './numericDatatypes.js'
 
 const CONTEXT = {
@@ -58,32 +60,88 @@ function isSafeIRI(v) {
   return isURI(v) && !/[\s<>"{}|\\^`]/.test(v)
 }
 
-// Properties whose value is an e-mail address held as a mailto: IRI in RDF;
-// RDFImporter strips the scheme for the form (SUBFIELD_CLEAN), this adds it back.
-const MAILTO_PROPS = new Set(['vcard:hasEmail', 'foaf:mbox'])
+// Turns a value into the IRI a shape requires (sh:nodeKind sh:IRI): an
+// absolute IRI as is, an e-mail address as mailto:, a phone number as tel:.
+// Anything else stays a literal - it can't be made a valid IRI, and the
+// shape's validation will report it.
+function asRequiredIRI(text) {
+  const v = text.trim()
+  if (isSafeIRI(v)) return [{ kind: 'iri', value: v }]
+  if (/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(v)) return [{ kind: 'iri', value: `mailto:${v}` }]
+  if (/^\+?[\d\s()/.-]{5,}$/.test(v) && /\d{3}/.test(v)) return [{ kind: 'iri', value: `tel:${v.replace(/[\s()/.-]/g, '')}` }]
+  return [literal(text)]
+}
 
-// Free-text form fields whose RDF value is nonetheless a resource when the
-// user enters a full IRI (e.g. an IANA media type URI).
-const IRI_TEXT_PROPS = new Set(['dcat:mediaType'])
+const INTEGER_TYPES = new Set(['xsd:integer', 'xsd:nonNegativeInteger', 'xsd:positiveInteger', 'xsd:int', 'xsd:long', 'xsd:short'])
+const DECIMAL_TYPES = new Set(['xsd:decimal', 'xsd:double', 'xsd:float'])
 
-// A plain (non-structured) value, typed by its field config when there is
-// one; heuristics (URI / date / WKT sniffing) only for fields without config.
-function scalarObject(key, text, field) {
+// The datatype (out of the ones a shape allows) whose lexical form the value
+// has; with a single allowed datatype, that one.
+function pickDatatype(text, datatypes) {
+  const allowed = datatypes.filter(d => d !== 'rdf:langString')
+  if (!allowed.length) return null
+  if (allowed.length === 1) {
+    // A plain date where only xsd:dateTime is allowed: midnight of that day.
+    if (allowed[0] === 'xsd:dateTime' && /^\d{4}-\d{2}-\d{2}$/.test(text)) return { datatype: 'xsd:dateTime', text: `${text}T00:00:00` }
+    return { datatype: allowed[0], text }
+  }
+  const tests = [
+    ['xsd:dateTime', () => /^\d{4}-\d{2}-\d{2}T/.test(text)],
+    ['xsd:date', () => /^\d{4}-\d{2}-\d{2}$/.test(text)],
+    ['xsd:gYearMonth', () => /^\d{4}-\d{2}$/.test(text)],
+    ['xsd:gYear', () => /^\d{4}$/.test(text)],
+    ['xsd:boolean', () => /^(true|false)$/.test(text)],
+    ['xsd:anyURI', () => isSafeIRI(text)],
+  ]
+  for (const [dt, test] of tests) if (allowed.includes(dt) && test()) return { datatype: dt, text }
+  if (/^[+-]?\d+$/.test(text)) {
+    const int = allowed.find(d => INTEGER_TYPES.has(d) || DECIMAL_TYPES.has(d))
+    if (int) return { datatype: int, text }
+  }
+  if (/^[+-]?\d+(\.\d+)?$/.test(text)) {
+    const dec = allowed.find(d => DECIMAL_TYPES.has(d))
+    if (dec) return { datatype: dec, text }
+  }
+  if (allowed.includes('xsd:string')) return { datatype: 'xsd:string', text }
+  return { datatype: allowed[0], text }
+}
+
+// What the shapes file requires of this property's value, if anything.
+function shapeTyped(text, c) {
+  if (!c) return null
   const iriOrLiteral = () => isSafeIRI(text) ? [{ kind: 'iri', value: text }] : [literal(text)]
+  if (c.nodeKind === 'IRI') return asRequiredIRI(text)
+  if (c.nodeKind === 'BlankNode' || c.nodeKind === 'BlankNodeOrIRI') return iriOrLiteral()
+  if (c.datatypes.length) {
+    const picked = pickDatatype(text, c.datatypes)
+    if (!picked || picked.datatype === 'xsd:string') return [literal(text)]
+    return [literal(picked.text, { datatype: picked.datatype })]
+  }
+  // sh:nodeKind sh:Literal without a datatype: a literal, typed by the
+  // field config if it has one (a date field still gets xsd:date) - see
+  // scalarObject.
+  // sh:class without nodeKind/datatype: a resource is expected.
+  if (c.classes.length) return iriOrLiteral()
+  return null
+}
 
-  if (MAILTO_PROPS.has(key)) {
-    const addr = text.trim()
-    if (!/\s/.test(addr) && addr.includes('@')) {
-      return [{ kind: 'iri', value: addr.startsWith('mailto:') ? addr : `mailto:${addr}` }]
-    }
-    return [literal(text)]
+// A plain (non-structured) value: first what the SHACL shape requires for
+// this property, then the field type from the form config, and only for
+// fields with neither the old value-based inference.
+function scalarObject(key, text, field, constraint) {
+  const byShape = shapeTyped(text, constraint)
+  if (byShape) return byShape
+  if (constraint?.nodeKind === 'Literal') {
+    const typed = scalarObject(key, text, field, null)
+    return typed[0]?.kind === 'literal' ? typed : [literal(text)]
   }
 
+  const iriOrLiteral = () => isSafeIRI(text) ? [{ kind: 'iri', value: text }] : [literal(text)]
   switch (field?.type) {
     case 'text':
     case 'textarea':
     case 'langstring':
-      return IRI_TEXT_PROPS.has(key) ? iriOrLiteral() : [literal(text)]
+      return [literal(text)]
     case 'uri':
     case 'select':
     case 'multiselect':
@@ -109,8 +167,16 @@ function subFieldOf(field, key) {
   return field?.subFields?.find(sf => sf.id === key)
 }
 
+function compactClass(v) {
+  const s = String(v)
+  return s.includes('://') ? compactIRI(s) : s
+}
+
+// ctx.shape: { constraints, props } - the shapes and the property
+// constraints of the node this value belongs to (see ShapeConstraints.js).
 function buildObjects(key, value, field, ctx = {}) {
   if (value == null || value === '') return []
+  const constraint = ctx.shape?.props?.[key]
 
   if (Array.isArray(value)) {
     return value.flatMap(item => buildObjects(key, item, field, { ...ctx, arrayItem: true }))
@@ -122,14 +188,25 @@ function buildObjects(key, value, field, ctx = {}) {
 
     // Sub-object → blank node (recursive)
     if (isSubObject(value)) {
+      const type = value['rdf:type'] || (ctx.arrayItem && !ctx.nested ? 'dcat:Distribution' : undefined)
+      // The nested node's own shape: by its rdf:type, the property's
+      // sh:class, or the property's sh:node.
+      const childShape = ctx.shape?.constraints
+        ? {
+            constraints: ctx.shape.constraints,
+            props: propsForNode(ctx.shape.constraints, {
+              classes: [...(type ? [compactClass(type)] : []), ...(constraint?.classes || [])],
+              shapeIds: constraint?.nodes || [],
+            }),
+          }
+        : undefined
       const props = []
       for (const [subKey, subVal] of Object.entries(value)) {
         if (!subKey.includes(':') || subKey === 'rdf:type') continue
-        const objs = buildObjects(subKey, subVal, subFieldOf(field, subKey), { nested: true })
+        const objs = buildObjects(subKey, subVal, subFieldOf(field, subKey), { nested: true, shape: childShape })
         if (objs.length) props.push({ pred: subKey, objs })
       }
       if (!props.length) return []
-      const type = value['rdf:type'] || (ctx.arrayItem && !ctx.nested ? 'dcat:Distribution' : undefined)
       return [{ kind: 'bnode', type, props }]
     }
 
@@ -141,7 +218,7 @@ function buildObjects(key, value, field, ctx = {}) {
   if (ctx.forceLiteral) return [literal(text)]
   const numeric = numericDatatype(field)
   if (numeric) return [literal(text, { datatype: numeric })]
-  return scalarObject(key, text, field)
+  return scalarObject(key, text, field, constraint)
 }
 
 // dct:identifier is a repeatable field in some profiles (stored as an array),
@@ -152,14 +229,17 @@ function identifierOf(formData) {
   return first == null || first === '' ? '' : String(first)
 }
 
-function buildProps(formData, fields) {
+function buildProps(formData, fields, rootClass, constraints) {
+  const shape = constraints
+    ? { constraints, props: propsForNode(constraints, { classes: [rootClass] }) }
+    : undefined
   const props = []
   for (const [key, value] of Object.entries(formData || {})) {
     if (key === '@id') continue
     // dct:identifier doubles as the subject IRI / rdf:about / @id, but DCAT-AP
     // also wants it as its own literal — always a literal, never a resource
     // reference, even when its value looks like a URI.
-    const objs = buildObjects(key, value, fields?.[key], { forceLiteral: key === 'dct:identifier' })
+    const objs = buildObjects(key, value, fields?.[key], { forceLiteral: key === 'dct:identifier', shape })
     if (objs.length) props.push({ pred: key, objs })
   }
   return props
@@ -248,20 +328,22 @@ function xmlProperty(pred, node, indent) {
 // exporter.toTurtle(formData, formConfig) — so rootClass, the SHACL document's
 // prefixes and the field metadata (numeric datatypes) all come from it. The
 // positional form (standard, rootClass, prefixes, fields) stays supported.
-function exportOptions(standardOrConfig, rootClass, prefixes, fields) {
+function exportOptions(standardOrConfig, rootClass, prefixes, fields, constraints) {
   if (standardOrConfig && typeof standardOrConfig === 'object') {
     return {
       rootClass: standardOrConfig.rootClass || 'dcat:Dataset',
       prefixes: standardOrConfig.prefixes,
-      fields: standardOrConfig.fields
+      fields: standardOrConfig.fields,
+      constraints: standardOrConfig.shapeConstraints
     }
   }
-  return { rootClass, prefixes, fields }
+  return { rootClass, prefixes, fields, constraints }
 }
 
 export class RDFExporter {
-  toJSONLD(formData, standardOrConfig, rootClass = 'dcat:Dataset', prefixes, fields) {
-    ;({ rootClass, prefixes, fields } = exportOptions(standardOrConfig, rootClass, prefixes, fields))
+  toJSONLD(formData, standardOrConfig, rootClass = 'dcat:Dataset', prefixes, fields, shapeConstraints) {
+    let constraints
+    ;({ rootClass, prefixes, fields, constraints } = exportOptions(standardOrConfig, rootClass, prefixes, fields, shapeConstraints))
     const context = { ...CONTEXT }
     for (const [prefix, ns] of Object.entries(prefixes || {})) {
       if (ns) context[prefix] = ns
@@ -270,13 +352,14 @@ export class RDFExporter {
       '@context': context,
       '@type': rootClass,
       '@id': identifierOf(formData) && isURI(identifierOf(formData)) ? identifierOf(formData) : `_:dataset_${Date.now()}`,
-      ...jsonProps(buildProps(formData, fields))
+      ...jsonProps(buildProps(formData, fields, rootClass, constraints))
     }
     return JSON.stringify(doc, null, 2)
   }
 
-  toRDFXML(formData, standardOrConfig, rootClass = 'dcat:Dataset', prefixes, fields) {
-    ;({ rootClass, prefixes, fields } = exportOptions(standardOrConfig, rootClass, prefixes, fields))
+  toRDFXML(formData, standardOrConfig, rootClass = 'dcat:Dataset', prefixes, fields, shapeConstraints) {
+    let constraints
+    ;({ rootClass, prefixes, fields, constraints } = exportOptions(standardOrConfig, rootClass, prefixes, fields, shapeConstraints))
     const nsMap = mergePrefixes({
       rdf: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
       dct: 'http://purl.org/dc/terms/',
@@ -295,7 +378,7 @@ export class RDFExporter {
     const id = identifierOf(formData)
     const aboutAttr = id && isURI(id) ? ` rdf:about="${escapeXML(id)}"` : ''
 
-    const lines = buildProps(formData, fields)
+    const lines = buildProps(formData, fields, rootClass, constraints)
       .flatMap(p => p.objs.map(o => xmlProperty(p.pred, o, 4)))
 
     return [
@@ -308,8 +391,9 @@ export class RDFExporter {
     ].join('\n')
   }
 
-  toTurtle(formData, standardOrConfig, rootClass = 'dcat:Dataset', docPrefixes, fields) {
-    ;({ rootClass, prefixes: docPrefixes, fields } = exportOptions(standardOrConfig, rootClass, docPrefixes, fields))
+  toTurtle(formData, standardOrConfig, rootClass = 'dcat:Dataset', docPrefixes, fields, shapeConstraints) {
+    let constraints
+    ;({ rootClass, prefixes: docPrefixes, fields, constraints } = exportOptions(standardOrConfig, rootClass, docPrefixes, fields, shapeConstraints))
     const nsMap = mergePrefixes({
       dct: 'http://purl.org/dc/terms/',
       dcat: 'http://www.w3.org/ns/dcat#',
@@ -330,7 +414,7 @@ export class RDFExporter {
     const id = identifierOf(formData)
     const subject = id && isURI(id) ? `<${id}>` : `_:dataset`
 
-    const lines = buildProps(formData, fields)
+    const lines = buildProps(formData, fields, rootClass, constraints)
       .map(p => `    ${p.pred} ${p.objs.map(o => ttlObject(o, 4)).join(', ')}`)
 
     if (lines.length === 0) {
