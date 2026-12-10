@@ -73,14 +73,21 @@ function makeResolver(config) {
 
 export class RDFImporter {
   fromJSONLD(text, config) {
-    const parsed = JSON.parse(text)
+    let parsed = JSON.parse(text)
+    // A top-level array is a JSON-LD document in expanded form: a list of nodes
+    if (Array.isArray(parsed)) parsed = { '@graph': parsed }
+    if (parsed === null || typeof parsed !== 'object') {
+      throw new Error('Not a JSON-LD document: expected a JSON object (or an array of nodes)')
+    }
     const rx = makeResolver(config)
     const ns = rx.ns
 
     // Unwrap @graph: find the root-class node and build a lookup table for sub-nodes
     let doc = parsed
-    let graphIndex = {}
+    let graphIndex = Object.create(null)
     if (Array.isArray(parsed['@graph'])) {
+      // ignore entries that are not nodes (null, numbers, strings)
+      parsed = { ...parsed, '@graph': parsed['@graph'].filter(n => n && typeof n === 'object' && !Array.isArray(n)) }
       for (const node of parsed['@graph']) {
         if (node['@id']) graphIndex[node['@id']] = node
       }
@@ -219,6 +226,8 @@ export class RDFImporter {
     }
 
     const keys = Object.keys(v)
+    // { "@list": [...] } / { "@set": [...] } just wrap a list of values
+    if (keys.length === 1 && (keys[0] === '@list' || keys[0] === '@set')) return this._jsonToObjects(v[keys[0]], jctx)
     const isNode = keys.some(k => k === '@id' || k === '@type' || k.includes(':'))
     if (isNode) {
       if (keys.length === 1 && keys[0] === '@id') return [{ kind: 'iri', value: v['@id'] }]
