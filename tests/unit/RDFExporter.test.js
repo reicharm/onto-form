@@ -417,4 +417,48 @@ describe('RDFExporter', () => {
       expect(JSON.parse(exporter.toJSONLD(empty))['dcat:distribution']).toBeUndefined()
     })
   })
+  describe('resolved config object as the second argument (documented host usage)', () => {
+    const config = {
+      rootClass: 'dcat:Catalog',
+      prefixes: { dzg: 'https://data.gv.at/shapes/dcat-ap-at-dzg#' },
+      fields: {
+        'dcat:byteSize': { type: 'number', datatype: 'xsd:nonNegativeInteger' },
+        'dcat:distribution': {
+          type: 'distribution-editor',
+          subFields: [{ id: 'dcat:byteSize', type: 'number', datatype: 'xsd:nonNegativeInteger' }]
+        }
+      }
+    }
+    const fd = {
+      'dcat:byteSize': 1,
+      'dzg:workingState': 'x',
+      'dcat:distribution': [{ 'dcat:accessURL': 'https://x.org/a', 'dcat:byteSize': 1 }]
+    }
+
+    it('toTurtle takes rootClass, prefixes and numeric datatypes from the config', () => {
+      const ttl = exporter.toTurtle(fd, config)
+      expect(ttl).toContain('a dcat:Catalog')
+      expect(ttl).toContain('@prefix dzg: <https://data.gv.at/shapes/dcat-ap-at-dzg#> .')
+      expect(ttl.match(/dcat:byteSize "1"\^\^xsd:nonNegativeInteger/g)).toHaveLength(2)
+    })
+
+    it('toRDFXML takes rootClass, prefixes and numeric datatypes from the config', () => {
+      const xml = exporter.toRDFXML(fd, config)
+      expect(xml).toContain('<dcat:Catalog>')
+      expect(xml).toContain('xmlns:dzg="https://data.gv.at/shapes/dcat-ap-at-dzg#"')
+      expect(xml.match(/XMLSchema#nonNegativeInteger">1<\/dcat:byteSize>/g)).toHaveLength(2)
+    })
+
+    it('toJSONLD takes rootClass, prefixes and numeric datatypes from the config', () => {
+      const doc = JSON.parse(exporter.toJSONLD(fd, config))
+      expect(doc['@type']).toBe('dcat:Catalog')
+      expect(doc['@context'].dzg).toBe('https://data.gv.at/shapes/dcat-ap-at-dzg#')
+      expect(doc['dcat:byteSize']).toEqual({ '@value': '1', '@type': 'xsd:nonNegativeInteger' })
+      expect(doc['dcat:distribution']['dcat:byteSize']).toEqual({ '@value': '1', '@type': 'xsd:nonNegativeInteger' })
+    })
+
+    it('a config without rootClass falls back to dcat:Dataset', () => {
+      expect(exporter.toTurtle({}, { fields: {} })).toContain('a dcat:Dataset')
+    })
+  })
 })

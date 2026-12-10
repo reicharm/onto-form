@@ -239,6 +239,10 @@ const turtle  = await exporter.toTurtle(formData.value, formConfig)
 const rdfxml  = await exporter.toRDFXML(formData.value, formConfig)
 ```
 
+`formConfig` ist das Ergebnis von `FormConfigResolver.resolve()`. Der Exporter liest daraus alles, was er braucht: `rootClass` (Typ des Wurzelknotens), `prefixes` (die `@prefix`-Deklarationen des SHACL-Dokuments, z. B. `dzg:`) und `fields` (Feldkonfiguration — daraus kennt er den exakten XSD-Datentyp numerischer Felder wie `dcat:byteSize`, die als `"1"^^xsd:nonNegativeInteger` ausgegeben werden). **Übergeben Sie deshalb immer die aufgelöste Config** und nicht nur die Formulardaten bzw. einen `standard`-String: ohne `fields` werden Zahlen als untypisierte Literale exportiert, ohne `prefixes` fehlen die Namespace-Deklarationen eigener Profile.
+
+Gleichwertig ist die Positionsform `toTurtle(formData, standard, rootClass, prefixes, fields)` (so ruft `ExportPanel` den Exporter auf).
+
 ---
 
 ## 6a. Eigene Beschriftungen (`labels`-Prop)

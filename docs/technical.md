@@ -220,7 +220,7 @@ Ungültige Werte (scheitern am Validator) werden **stillschweigend verworfen** �
 
 Wandelt `formData` in JSON-LD, Turtle oder RDF/XML um. Unterstützt alle Feldtypen.
 
-`toJSONLD`/`toTurtle`/`toRDFXML(formData, standard, rootClass, prefixes, fields)` nehmen zwei zusätzliche, optionale Parameter:
+`toJSONLD`/`toTurtle`/`toRDFXML` akzeptieren als zweites Argument entweder die aufgelöste Config (`toTurtle(formData, formConfig)` — `rootClass`, `prefixes` und `fields` werden daraus gelesen; so ist es für Host-Anwendungen dokumentiert) oder positionell `(formData, standard, rootClass, prefixes, fields)` (so ruft `ExportPanel` auf). Ohne `fields`/`prefixes` fehlen die Zahlen-Typisierung bzw. die Namespace-Deklarationen eigener Profile. Die beiden zusätzlichen Parameter:
 
 - `prefixes` — die `@prefix`-Deklarationen des geladenen SHACL-Dokuments (aus `formConfig.prefixes`, siehe `BaseConfigResolver`/`SHACLParser` oben); werden über die generischen Default-Namespaces gelegt (Dokument-Präfixe gewinnen bei Namenskollision), damit z. B. DZGs `dzg:`/`dcatat:`-Namespaces korrekt deklariert werden, statt in jedem Format hartcodiert gepflegt zu werden müssen.
 - `fields` — die aufgelöste Feldkonfiguration (`formConfig.fields`), genutzt um numerische Werte (`field.type === "number"`) mit ihrem exakten `field.datatype` zu typisieren — top-level und in Unterfeldern von `object`/`distribution-editor`-Feldern (z. B. `dcat:byteSize` innerhalb einer Distribution).
