@@ -255,6 +255,27 @@ Ruft man den Exporter ohne Feldmetadaten auf, gibt er einmalig eine Warnung in d
 
 Gleichwertig ist die Positionsform `toTurtle(formData, standard, rootClass, prefixes, fields)` (so ruft `ExportPanel` den Exporter auf).
 
+**Wie** ein einfacher Wert geschrieben wird (IRI oder Literal, welcher Datentyp), bestimmt in dieser Reihenfolge:
+
+1. **Die SHACL-Shapes** – `formConfig.shapeConstraints`, vom `FormConfigResolver` aus derselben SHACL-Datei extrahiert, mit der z. B. auch der Server validiert. Für jeden Knoten (Datensatz, Kontaktstelle, Herausgeber, Distribution …) gelten die Shapes seiner Klasse (`rdf:type`, wie bei einem SHACL-Validator über `sh:targetClass`) und die per `sh:class`/`sh:node` (bzw. `sh:shape`) an der Eigenschaft referenzierten – inkl. wiederverwendbarer Werte-Shapes wie DCAT-APs `DateOrDateTimeDataType_Shape` und vererbter Shapes (`sh:node` auf Shape-Ebene).
+   - `sh:nodeKind sh:IRI` → IRI; eine E-Mail-Adresse wird `mailto:…`, eine Telefonnummer `tel:…`
+   - `sh:datatype` (auch Alternativen in `sh:or`) → Literal mit dem passenden Datentyp (`xsd:date` vs. `xsd:dateTime` nach Wert; ist nur `xsd:dateTime` erlaubt, wird ein reines Datum zu `…T00:00:00`)
+   - `sh:nodeKind sh:Literal` ohne Datentyp → Literal, Datentyp ggf. aus dem Feldtyp
+   - `sh:BlankNodeOrIRI` oder `sh:class` → IRI, wenn der Wert eine gültige IRI ist
+2. **Der Feldtyp** aus `fields`, wo die Shapes nichts vorgeben:
+
+| Feldtyp | Ausgabe |
+| --- | --- |
+| `text`, `textarea`, `langstring` | Literal (auch wenn der Text wie eine URL oder ein Datum aussieht) |
+| `uri`, `select`, `multiselect`, `searchselect` | IRI; ein Wert, der keine gültige IRI ist (z. B. mit Leerzeichen), als Literal |
+| `date` | `xsd:date` (`JJJJ-MM-TT`) bzw. `xsd:dateTime` (mit Uhrzeit) |
+| `number` | Literal mit dem XSD-Datentyp des Felds |
+| `map` | `geo:wktLiteral` für WKT, sonst wie `uri` |
+
+3. **Ohne Shape-Vorgabe und Feldkonfiguration** wird der Typ wie bisher aus dem Wert abgeleitet – eine IRI mit Leerzeichen o. Ä. entsteht dabei nie.
+
+Positionsform mit Shapes: `toTurtle(formData, standard, rootClass, prefixes, fields, shapeConstraints)`.
+
 ---
 
 ## 6a. Eigene Beschriftungen (`labels`-Prop)

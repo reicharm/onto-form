@@ -8,7 +8,7 @@ export class FormConfigResolver extends BaseConfigResolver {
   //   'dcat-ap-at-catalogue.field.dct:title.label' overrides 'field.dct:title.label'
   async resolve(standard, { translations = {} } = {}) {
     const uiConfig = await this.loadUIConfig(standard)
-    const { mergedFields, vocabWarnings, prefixes } = await this.resolveFields(standard, uiConfig, { translations })
+    const { mergedFields, vocabWarnings, prefixes, shapeConstraints } = await this.resolveFields(standard, uiConfig, { translations })
 
     const groups = (uiConfig.groups || []).map(group => {
       const g = {
@@ -33,7 +33,9 @@ export class FormConfigResolver extends BaseConfigResolver {
       groups,
       fields: mergedFields,
       vocabWarnings,
-      prefixes
+      prefixes,
+      // See ShapeConstraints.js - used by RDFExporter.
+      shapeConstraints
     }
   }
 

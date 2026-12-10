@@ -2,6 +2,7 @@ import { SHACLParser } from './SHACLParser.js'
 import { VocabularyLoader } from './VocabularyLoader.js'
 import { assetUrl } from '../config/ontoFormConfig.js'
 import { compactIRI } from './rdfUtils.js'
+import { extractShapeConstraints } from './ShapeConstraints.js'
 
 export class BaseConfigResolver {
   async resolveFields(standard, uiConfig, { translations = {} } = {}) {
@@ -52,7 +53,10 @@ export class BaseConfigResolver {
     }
 
     const vocabWarnings = await this.resolveVocabularies(mergedFields)
-    return { mergedFields, vocabWarnings, prefixes: parser.prefixes }
+    // Per-class property constraints from the same shapes, so the exporter
+    // writes values the way this shapes file validates them.
+    const shapeConstraints = await extractShapeConstraints(shaclContent)
+    return { mergedFields, vocabWarnings, prefixes: parser.prefixes, shapeConstraints }
   }
 
   async resolveVocabularies(fields) {

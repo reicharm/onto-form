@@ -77,6 +77,7 @@
       :rootClass="formConfig?.rootClass"
       :prefixes="formConfig?.prefixes"
       :fields="formConfig?.fields"
+      :shapeConstraints="formConfig?.shapeConstraints"
       :lang="lang"
       @close="showExport = false"
     />
@@ -88,6 +89,7 @@
       :rootClass="formConfig?.rootClass"
       :prefixes="formConfig?.prefixes"
       :fields="formConfig?.fields"
+      :shapeConstraints="formConfig?.shapeConstraints"
       :lang="lang"
       :preview="true"
       @close="showPreview = false"

@@ -146,6 +146,29 @@ export interface FormConfig {
   shaclSource?: string
   /** The loaded SHACL document's own @prefix declarations (prefix name → namespace IRI). */
   prefixes?: Record<string, string>
+  /** Per-shape property constraints from the SHACL file; RDFExporter types values as the shapes require. */
+  shapeConstraints?: ShapeConstraints
+}
+
+/** Value constraints of one property path in a SHACL shape. */
+export interface ShapePropertyConstraint {
+  /** Local name of sh:nodeKind ('IRI', 'Literal', 'BlankNodeOrIRI', …) or null. */
+  nodeKind: string | null
+  /** Allowed sh:datatype values, compact (xsd:date, …). */
+  datatypes: string[]
+  /** sh:class values, compact. */
+  classes: string[]
+  /** Shape ids referenced via sh:node. */
+  nodes: string[]
+}
+
+export interface ShapeConstraints {
+  shapes: Record<string, {
+    targetClasses: string[]
+    props: Record<string, ShapePropertyConstraint>
+    value: ShapePropertyConstraint
+    extends: string[]
+  }>
 }
 
 /** Resolved view configuration returned by ViewConfigResolver (read-only display). */
@@ -173,6 +196,7 @@ export interface RdfConfig {
   rootClass?: string
   prefixes?: Record<string, string>
   fields?: Record<string, FieldConfig>
+  shapeConstraints?: ShapeConstraints | null
 }
 
 /** Label override map for MetadataForm */
@@ -260,11 +284,11 @@ export declare class RDFImporter {
  */
 export declare class RDFExporter {
   toJSONLD(formData: FormData, config?: RdfConfig): string
-  toJSONLD(formData: FormData, standard?: Standard, rootClass?: string, prefixes?: Record<string, string>, fields?: Record<string, FieldConfig>): string
+  toJSONLD(formData: FormData, standard?: Standard, rootClass?: string, prefixes?: Record<string, string>, fields?: Record<string, FieldConfig>, shapeConstraints?: ShapeConstraints | null): string
   toTurtle(formData: FormData, config?: RdfConfig): string
-  toTurtle(formData: FormData, standard?: Standard, rootClass?: string, prefixes?: Record<string, string>, fields?: Record<string, FieldConfig>): string
+  toTurtle(formData: FormData, standard?: Standard, rootClass?: string, prefixes?: Record<string, string>, fields?: Record<string, FieldConfig>, shapeConstraints?: ShapeConstraints | null): string
   toRDFXML(formData: FormData, config?: RdfConfig): string
-  toRDFXML(formData: FormData, standard?: Standard, rootClass?: string, prefixes?: Record<string, string>, fields?: Record<string, FieldConfig>): string
+  toRDFXML(formData: FormData, standard?: Standard, rootClass?: string, prefixes?: Record<string, string>, fields?: Record<string, FieldConfig>, shapeConstraints?: ShapeConstraints | null): string
 }
 
 export declare class SHACLValidationService {
@@ -398,6 +422,8 @@ export declare const ExportPanel: DefineComponent<
     prefixes?: Record<string, string>
     /** Resolved field config (FormConfig.fields), used to type numeric values on export. */
     fields?: Record<string, FieldConfig>
+    /** Resolved SHACL constraints (FormConfig.shapeConstraints); values are typed as the shapes require. */
+    shapeConstraints?: ShapeConstraints | null
     lang?: string
     preview?: boolean
   },
