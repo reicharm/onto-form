@@ -20,15 +20,8 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useTranslations } from '../../../composables/useTranslations.js'
-import L from 'leaflet'
+import { loadLeaflet } from '../../../services/leafletLoader.js'
 import 'leaflet/dist/leaflet.css'
-
-delete L.Icon.Default.prototype._getIconUrl
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: new URL('leaflet/dist/images/marker-icon-2x.png', import.meta.url).href,
-  iconUrl:       new URL('leaflet/dist/images/marker-icon.png',   import.meta.url).href,
-  shadowUrl:     new URL('leaflet/dist/images/marker-shadow.png', import.meta.url).href,
-})
 
 const props = defineProps({
   field:      { type: Object, required: true },
@@ -40,8 +33,10 @@ const { t } = useTranslations()
 const copied = ref(false)
 const mapEl  = ref(null)
 
-let map   = null
-let layer = null
+let L        = null
+let map      = null
+let layer    = null
+let disposed = false
 
 const bbox = computed(() => {
   const val = props.modelValue
@@ -83,7 +78,14 @@ function showWKT(wkt) {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
+  try {
+    L = await loadLeaflet()
+  } catch (err) {
+    console.warn('[OntoForm] The map could not be loaded:', err)
+    return
+  }
+  if (disposed) return
   map = L.map(mapEl.value, { zoomControl: true, attributionControl: true })
     .setView([47.5, 13.5], 5)
 
@@ -97,7 +99,7 @@ onMounted(() => {
 
 watch(() => props.modelValue, val => showWKT(val))
 
-onBeforeUnmount(() => { map?.remove(); map = null })
+onBeforeUnmount(() => { disposed = true; map?.remove(); map = null })
 
 async function copyWKT() {
   try {
