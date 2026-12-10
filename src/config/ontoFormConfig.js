@@ -1,3 +1,8 @@
+import { registerValidator } from './fieldValidators.js'
+import { registerCompute } from './fieldComputes.js'
+import { registerTransform } from './fieldTransforms.js'
+import { registerVisibility } from './fieldVisibility.js'
+
 const _config = {
   assetsBaseUrl: '/'
 }
@@ -23,25 +28,19 @@ const _config = {
  *   visibleIf / requiredIf functions — (formData) => boolean
  */
 export function configure(options = {}) {
-  if (options.assetsBaseUrl !== undefined) {
+  if (options.assetsBaseUrl != null) {
     _config.assetsBaseUrl = String(options.assetsBaseUrl).replace(/\/?$/, '/')
   }
 
-  if (options.extend) {
-    // Lazy imports avoid circular dependencies at module init time
-    const { extend } = options
-    if (extend.validators) {
-      import('./fieldValidators.js').then(m => m.registerValidator(extend.validators))
-    }
-    if (extend.computes) {
-      import('./fieldComputes.js').then(m => m.registerCompute(extend.computes))
-    }
-    if (extend.transforms) {
-      import('./fieldTransforms.js').then(m => m.registerTransform(extend.transforms))
-    }
-    if (extend.visibility) {
-      import('./fieldVisibility.js').then(m => m.registerVisibility(extend.visibility))
-    }
+  // Registered synchronously: hosts call configure() and then mount straight
+  // away, so the functions must exist before the first render (an unknown
+  // visibleIf counts as visible, an unknown requiredIf as not required).
+  const extend = options.extend
+  if (extend) {
+    if (extend.validators) registerValidator(extend.validators)
+    if (extend.computes) registerCompute(extend.computes)
+    if (extend.transforms) registerTransform(extend.transforms)
+    if (extend.visibility) registerVisibility(extend.visibility)
   }
 }
 

@@ -237,6 +237,7 @@ import { validateForm, hasValue, isFilled } from '../composables/useValidation.j
 import { applyEncode } from '../config/fieldTransforms.js'
 import { evaluateVisibleIf } from '../config/fieldVisibility.js'
 import { suggestionsStore } from '../services/SuggestionsStore.js'
+import { safeHref } from '../utils/safeUrl.js'
 import { SHACLValidationService } from '../services/SHACLValidationService.js'
 
 function escHtml(s) {
@@ -440,37 +441,38 @@ function formatValue(field) {
     if (field.multiple && Array.isArray(val)) {
       return val
         .filter(item => item && item.value)
-        .map(item => `${item.value} (${item.lang || '?'})`)
+        .map(item => `${escHtml(item.value)} (${escHtml(item.lang || '?')})`)
         .join(', ')
     } else if (typeof val === 'object') {
       return Object.entries(val)
         .filter(([, v]) => v)
-        .map(([k, v]) => `${k.toUpperCase()}: ${v}`)
+        .map(([k, v]) => `${escHtml(k.toUpperCase())}: ${escHtml(v)}`)
         .join(', ')
     }
-    return String(val)
+    return escHtml(val)
   }
 
   if (field.type === 'multiselect' && Array.isArray(val)) {
     return val.map(v => {
       const opt = (field.options || []).find(o => o.value === v)
-      return opt ? (opt.label?.[props.lang] || opt.label?.en || opt.label || v) : v
+      return escHtml(opt ? (opt.label?.[props.lang] || opt.label?.en || opt.label || v) : v)
     }).join(', ')
   }
 
   if (field.type === 'select') {
     const opt = (field.options || []).find(o => o.value === val)
-    return opt ? (opt.label?.[props.lang] || opt.label?.en || opt.label || val) : val
+    return escHtml(opt ? (opt.label?.[props.lang] || opt.label?.en || opt.label || val) : val)
   }
 
   if (field.type === 'uri') {
     if (!val) return ''
     const safeVal = escHtml(val)
-    return `<a href="${safeVal}" target="_blank" rel="noopener">${safeVal}</a>`
+    const href = safeHref(val)
+    return href ? `<a href="${escHtml(href)}" target="_blank" rel="noopener">${safeVal}</a>` : safeVal
   }
 
   if (field.type === 'date') {
-    return String(val)
+    return escHtml(val)
   }
 
   if (field.type === 'object' && typeof val === 'object' && field.subFields) {
@@ -500,13 +502,15 @@ function formatValue(field) {
       .filter(d => d && d['dcat:accessURL'])
       .map((d, i) => {
         const title = escHtml(d['dct:title'] || d['dcat:accessURL'])
-        const url = escHtml(d['dcat:accessURL'])
-        return `<span class="sub-field"><b>${i + 1}.</b> <a href="${url}" target="_blank" rel="noopener">${title}</a></span>`
+        const href = safeHref(d['dcat:accessURL'])
+        const label = href ? `<a href="${escHtml(href)}" target="_blank" rel="noopener">${title}</a>` : title
+        return `<span class="sub-field"><b>${i + 1}.</b> ${label}</span>`
       })
       .join('<br>') || `${val.length} Distribution(s)`
   }
 
-  return String(val)
+  // formatValue() is rendered with v-html: whatever is not built above is plain text
+  return escHtml(val)
 }
 </script>
 

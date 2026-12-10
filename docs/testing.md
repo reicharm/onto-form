@@ -34,6 +34,31 @@ npm run test:watch
 | `tests/unit/FileUploader.test.js` | `src/services/FileUploader.js` — POST/PUT-Strategien, Auth-Provider, Fehlerbehandlung |
 | `tests/unit/SearchSelectField.test.js` | `src/components/fields/SearchSelectField.vue` — Öffnen/Schließen, Filterung, Tastaturnavigation, Clear |
 | `tests/unit/profileSwitch.test.js` | `src/App.vue` — Profilwechsel mit `preserveData`, Initialisierung |
+| `tests/unit/RDFRoundTrip.test.js` | Export → Import mit dem echten DZG-Profil in allen drei Formaten |
+| `tests/unit/RDFRobustness.test.js` | Sonderzeichen, Steuerzeichen, Sprach-Tags, Datums-/URI-Heuristiken, Zahlen, ungültige Schlüssel, zirkuläre Daten, kaputte und feindliche Dokumente — Ausgaben werden mit unabhängigen Parsern (n3, DOMParser, jsonld) geprüft |
+
+### Tests aus Sicht der Konsumenten
+
+Da OntoForm vor allem in andere Projekte importiert wird, prüfen diese Tests die Schnittstelle, die ein Host tatsächlich sieht:
+
+| Datei | Was sie absichert |
+|-------|-------------------|
+| `tests/unit/consumer.typeDeclarations.test.js` | `src/index.d.ts` wird mit dem echten TypeScript-Compiler gegen einen realistischen Konsumenten (`tests/consumer/consumer.fixture.ts`) kompiliert, Fehlgebrauch muss abgelehnt werden; Exporte, Props und Emits der Deklarationen müssen zur Laufzeit passen |
+| `tests/unit/consumer.publicApi.test.js` | exakte Export-Liste von `src/index.js`, `OntoFormPlugin`, `suggestionsStore` |
+| `tests/unit/consumer.ssr.test.js` | Import und Rendern ohne `window`/`document` (Nuxt, Vite-SSR) |
+| `tests/unit/consumer.standards.test.js` | jeder mitgelieferte Standard (wird aus `public/config/` ermittelt): Konfigurations-Lint, Mounten, Export in drei Formaten mit unabhängigen Parsern, Round-Trip mit automatisch erzeugten Beispieldaten für jedes Feld; alle referenzierten Assets existieren |
+| `tests/unit/consumer.hostConfig.test.js` | `configure()` (Basis-URL-Varianten, Erweiterungen vor dem ersten Render), Fehlerfälle des Resolvers |
+| `tests/unit/consumer.embedding.test.js` | `MetadataForm`/Viewer wie ein Host sie nutzt: `v-model`, eingefrorene Daten, fehlende Config, Sprache, Export, mehrere Instanzen, feindliche Werte (XSS) |
+| `tests/unit/consumer.components.test.js` | `StandardSelector`, `ValidationReport`, `ImportPanel`, `DistributionModal`, Aktionen des `ExportPanel` |
+| `tests/unit/docs.test.js` | Doku-Beispiele: Paketname, importierte Namen, `configure()`-Optionen, `dist/`-Dateinamen, Links und Anker |
+
+### Paket-Tests
+
+```bash
+npm run test:package
+```
+
+Baut die Library, packt sie mit `npm pack` und installiert den Tarball in ein temporäres Projekt unter `node_modules/@reicharm/onto-form` (`tests/package/`, Konfiguration `vitest.package.config.js`). Dort wird u. a. geprüft: Inhalt und Größe des Tarballs, Laden als ESM und als CommonJS in reinem Node (ohne DOM), Auflösung der Typen mit `moduleResolution` `Bundler`/`Node16`/`Node10`, ein Vite-Host-Build, dass das Stylesheet keine globalen Selektoren enthält und dass Leaflet nicht im Bundle steckt. Die Tests laufen separat von `npm test`, weil sie einen Build brauchen — vor einem Release ausführen.
 
 ### Konfiguration
 

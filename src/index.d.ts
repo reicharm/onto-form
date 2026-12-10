@@ -89,6 +89,7 @@ export interface FieldConfig {
   id: string
   type:
     | 'text'
+    | 'number'
     | 'textarea'
     | 'langstring'
     | 'select'
@@ -115,6 +116,8 @@ export interface FieldConfig {
   transformOptions?: Record<string, string>
   compute?: string
   validate?: string
+  /** Exact xsd: datatype of a `number` field, e.g. "xsd:nonNegativeInteger"; drives min/step, validation and the typed literal on export. */
+  datatype?: string
   remember?: boolean
   visibleIf?: string
   requiredIf?: string
@@ -139,6 +142,61 @@ export interface FormConfig {
   vocabWarnings: Array<{ field: string; message: string }>
   showProgress?: boolean
   rootClass?: string
+  /** The SHACL file the fields came from (differs from `standard` for profiles that reuse another shape). */
+  shaclSource?: string
+  /** The loaded SHACL document's own @prefix declarations (prefix name → namespace IRI). */
+  prefixes?: Record<string, string>
+  /** Per-shape property constraints from the SHACL file; RDFExporter types values as the shapes require. */
+  shapeConstraints?: ShapeConstraints
+}
+
+/** Value constraints of one property path in a SHACL shape. */
+export interface ShapePropertyConstraint {
+  /** Local name of sh:nodeKind ('IRI', 'Literal', 'BlankNodeOrIRI', …) or null. */
+  nodeKind: string | null
+  /** Allowed sh:datatype values, compact (xsd:date, …). */
+  datatypes: string[]
+  /** sh:class values, compact. */
+  classes: string[]
+  /** Shape ids referenced via sh:node. */
+  nodes: string[]
+}
+
+export interface ShapeConstraints {
+  shapes: Record<string, {
+    targetClasses: string[]
+    props: Record<string, ShapePropertyConstraint>
+    value: ShapePropertyConstraint
+    extends: string[]
+  }>
+}
+
+/** Resolved view configuration returned by ViewConfigResolver (read-only display). */
+export interface ViewSection {
+  id?: string
+  type?: 'section' | 'tabs' | string
+  label?: LangMap
+  fields?: string[]
+  tabs?: ViewSection[]
+  [key: string]: unknown
+}
+
+export interface ViewConfig {
+  standard: Standard
+  version?: string
+  rootClass?: string
+  sections: ViewSection[]
+  fields: Record<string, FieldConfig>
+  vocabWarnings: Array<{ field: string; message: string }>
+  prefixes?: Record<string, string>
+}
+
+/** What RDFImporter / RDFExporter read from a resolved config. Both FormConfig and ViewConfig satisfy it. */
+export interface RdfConfig {
+  rootClass?: string
+  prefixes?: Record<string, string>
+  fields?: Record<string, FieldConfig>
+  shapeConstraints?: ShapeConstraints | null
 }
 
 /** Label override map for MetadataForm */
@@ -196,8 +254,17 @@ export interface ConfigureOptions {
 
 // ── Services ───────────────────────────────────────────────────────────────────
 
+export interface ResolveOptions {
+  /** Per-language overrides, e.g. { de: { 'field.dct:title.label': 'Titel' } } */
+  translations?: Record<LangCode, Record<string, string>>
+}
+
 export declare class FormConfigResolver {
-  resolve(standard: Standard): Promise<FormConfig>
+  resolve(standard: Standard, options?: ResolveOptions): Promise<FormConfig>
+}
+
+export declare class ViewConfigResolver {
+  resolve(standard: Standard, options?: ResolveOptions): Promise<ViewConfig>
 }
 
 export declare class VocabularyLoader {
@@ -205,15 +272,23 @@ export declare class VocabularyLoader {
 }
 
 export declare class RDFImporter {
-  fromJSONLD(text: string, config?: FormConfig | null): FormData
-  fromRDFXML(text: string, config?: FormConfig | null): FormData
-  fromTurtle(text: string, config?: FormConfig | null): Promise<FormData>
+  fromJSONLD(text: string, config?: RdfConfig | null): FormData
+  fromRDFXML(text: string, config?: RdfConfig | null): FormData
+  fromTurtle(text: string, config?: RdfConfig | null): Promise<FormData>
 }
 
+/**
+ * Pass the resolved config as the second argument — rootClass, prefixes and
+ * fields (which carry the exact xsd: datatype of numeric fields) are read from
+ * it. The positional form (standard, rootClass, prefixes, fields) is equivalent.
+ */
 export declare class RDFExporter {
-  toJSONLD(formData: FormData, standard?: Standard): string
-  toTurtle(formData: FormData, standard?: Standard): string
-  toRDFXML(formData: FormData, standard?: Standard): string
+  toJSONLD(formData: FormData, config?: RdfConfig): string
+  toJSONLD(formData: FormData, standard?: Standard, rootClass?: string, prefixes?: Record<string, string>, fields?: Record<string, FieldConfig>, shapeConstraints?: ShapeConstraints | null): string
+  toTurtle(formData: FormData, config?: RdfConfig): string
+  toTurtle(formData: FormData, standard?: Standard, rootClass?: string, prefixes?: Record<string, string>, fields?: Record<string, FieldConfig>, shapeConstraints?: ShapeConstraints | null): string
+  toRDFXML(formData: FormData, config?: RdfConfig): string
+  toRDFXML(formData: FormData, standard?: Standard, rootClass?: string, prefixes?: Record<string, string>, fields?: Record<string, FieldConfig>, shapeConstraints?: ShapeConstraints | null): string
 }
 
 export declare class SHACLValidationService {
@@ -228,6 +303,22 @@ export declare class FileUploader {
     handlerFn: ((file: File, config: FileUploadConfig, context: FormContext | null) => Promise<string>) | null
   ): void
   upload(file: File, config: FileUploadConfig, context?: FormContext | null): Promise<string>
+}
+
+/**
+ * Suggestions for fields with `"remember": true`: values saved from earlier
+ * exports (localStorage) plus values the embedding app provides itself.
+ */
+export declare const suggestionsStore: {
+  /** Suggestions from the embedding system, shown before the saved ones; null clears them. */
+  setUserContext(contextMap: Record<string, unknown[]> | null): void
+  get(fieldId: string): unknown[]
+  getFor(field: FieldConfig): unknown[]
+  save(fieldId: string, value: unknown): void
+  remove(fieldId: string, value: unknown): void
+  removeFor(field: FieldConfig, value: unknown): void
+  clear(fieldId: string): void
+  label(value: unknown): string
 }
 
 // ── Configuration functions ────────────────────────────────────────────────────
@@ -287,6 +378,8 @@ export declare const MetadataForm: DefineComponent<
     /** Opaque embedding-app context, forwarded to distribution-editor fields'
      * file-upload handler - see FileUploadConfig/FileUploader.setUploadHandler. */
     context?: FormContext | null
+    /** Adds a second submit button; both emit `export` with `{ draft }` telling which one was used. */
+    draftAction?: boolean
   },
   {},
   {},
@@ -296,7 +389,7 @@ export declare const MetadataForm: DefineComponent<
   {},
   {
     'update:modelValue': (value: FormData) => void
-    export: () => void
+    export: (payload: { draft: boolean }) => void
   }
 >
 
@@ -323,6 +416,14 @@ export declare const ExportPanel: DefineComponent<
   {
     formData?: FormData
     standard?: string
+    /** RDF type of the exported root node; default 'dcat:Dataset'. */
+    rootClass?: string
+    /** The loaded SHACL document's prefixes (FormConfig.prefixes), declared in the export. */
+    prefixes?: Record<string, string>
+    /** Resolved field config (FormConfig.fields), used to type numeric values on export. */
+    fields?: Record<string, FieldConfig>
+    /** Resolved SHACL constraints (FormConfig.shapeConstraints); values are typed as the shapes require. */
+    shapeConstraints?: ShapeConstraints | null
     lang?: string
     preview?: boolean
   },
@@ -360,6 +461,7 @@ export declare const StandardSelector: DefineComponent<
   {
     standards?: StandardDescriptor[]
     modelValue?: string
+    label?: string
   },
   {},
   {},
@@ -375,11 +477,11 @@ export declare const StandardSelector: DefineComponent<
 /** Distribution editor dialog */
 export declare const DistributionModal: DefineComponent<
   {
+    /** The `dcat:distribution` field config; its subFields define the form. */
+    field: FieldConfig
     modelValue?: DistributionData
     lang?: string
     show?: boolean
-    formatOptions?: VocabOption[]
-    availabilityOptions?: VocabOption[]
     uploadConfig?: FileUploadConfig | null
     context?: FormContext | null
   },
@@ -394,3 +496,18 @@ export declare const DistributionModal: DefineComponent<
     cancel: () => void
   }
 >
+
+/** Read-only viewer: resolves a standard (or takes a ready ViewConfig) and shows data passed directly or loaded from a URL. */
+export declare const OntoViewer: DefineComponent<{
+  /** Standard id to resolve a ViewConfig for (ignored when `config` is given). */
+  standard?: Standard
+  config?: ViewConfig | null
+  /** Form data to display. */
+  data?: FormData | null
+  /** URL of an RDF document to load instead of `data`. */
+  dataUrl?: string | null
+  /** Format of `dataUrl`: 'json' (JSON-LD), 'turtle' or 'rdfxml'; detected from the response content-type when omitted. */
+  dataFormat?: 'json' | 'turtle' | 'rdfxml' | null
+  lang?: string
+  labels?: LabelOverrides
+}>

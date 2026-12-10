@@ -97,6 +97,12 @@ function loadFile(event) {
   error.value = ''
   const reader = new FileReader()
   reader.onload = e => { text.value = e.target.result }
+  reader.onerror = () => {
+    filename.value = ''
+    error.value = props.lang === 'de'
+      ? `Die Datei „${file.name}“ konnte nicht gelesen werden.`
+      : `The file "${file.name}" could not be read.`
+  }
   reader.readAsText(file)
   event.target.value = ''
 }

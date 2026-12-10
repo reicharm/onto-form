@@ -71,6 +71,8 @@ const props = defineProps({
   rootClass: { type: String, default: 'dcat:Dataset' },
   prefixes: { type: Object, default: () => ({}) },
   fields: { type: Object, default: () => ({}) },
+  // Resolved config's shapeConstraints - values are typed as the shapes require.
+  shapeConstraints: { type: Object, default: null },
   lang: String,
   preview: { type: Boolean, default: false }
 })
@@ -80,9 +82,9 @@ const activeTab = ref('jsonld')
 const copied    = ref(false)
 const exporter  = new RDFExporter()
 
-const jsonld = computed(() => exporter.toJSONLD(props.formData, props.standard, props.rootClass, props.prefixes, props.fields))
-const turtle = computed(() => exporter.toTurtle(props.formData, props.standard, props.rootClass, props.prefixes, props.fields))
-const rdfxml = computed(() => exporter.toRDFXML(props.formData, props.standard, props.rootClass, props.prefixes, props.fields))
+const jsonld = computed(() => exporter.toJSONLD(props.formData, props.standard, props.rootClass, props.prefixes, props.fields, props.shapeConstraints))
+const turtle = computed(() => exporter.toTurtle(props.formData, props.standard, props.rootClass, props.prefixes, props.fields, props.shapeConstraints))
+const rdfxml = computed(() => exporter.toRDFXML(props.formData, props.standard, props.rootClass, props.prefixes, props.fields, props.shapeConstraints))
 
 const currentContent = computed(() => {
   if (activeTab.value === 'jsonld') return jsonld.value
@@ -90,8 +92,28 @@ const currentContent = computed(() => {
   return rdfxml.value
 })
 
+// navigator.clipboard only exists on secure origins (https, localhost) and may be
+// denied by a permissions policy: fall back to execCommand, and if that fails too
+// leave the button unchanged instead of throwing.
+function legacyCopy(text) {
+  const area = document.createElement('textarea')
+  area.value = text
+  area.style.cssText = 'position:fixed;opacity:0'
+  document.body.appendChild(area)
+  area.select()
+  let ok = false
+  try { ok = document.execCommand('copy') } catch { /* not supported */ }
+  area.remove()
+  return ok
+}
+
 async function copy() {
-  await navigator.clipboard.writeText(currentContent.value)
+  try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(currentContent.value)
+    else if (!legacyCopy(currentContent.value)) return
+  } catch {
+    return
+  }
   copied.value = true
   setTimeout(() => copied.value = false, 2000)
 }

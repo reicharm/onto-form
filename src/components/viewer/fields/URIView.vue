@@ -1,26 +1,33 @@
 <template>
   <div class="uri-view">
     <template v-if="Array.isArray(modelValue)">
+      <template v-for="(uri, i) in modelValue" :key="i">
+        <a
+          v-if="safeHref(uri)"
+          :href="safeHref(uri)"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="uri-link"
+        >{{ shorten(uri) }}</a>
+        <span v-else class="uri-link">{{ shorten(uri) }}</span>
+      </template>
+    </template>
+    <template v-else-if="modelValue">
       <a
-        v-for="(uri, i) in modelValue"
-        :key="i"
-        :href="uri"
+        v-if="safeHref(modelValue)"
+        :href="safeHref(modelValue)"
         target="_blank"
         rel="noopener noreferrer"
         class="uri-link"
-      >{{ shorten(uri) }}</a>
+      >{{ shorten(modelValue) }}</a>
+      <span v-else class="uri-link">{{ shorten(modelValue) }}</span>
     </template>
-    <a
-      v-else-if="modelValue"
-      :href="modelValue"
-      target="_blank"
-      rel="noopener noreferrer"
-      class="uri-link"
-    >{{ shorten(modelValue) }}</a>
   </div>
 </template>
 
 <script setup>
+import { safeHref } from '../../../utils/safeUrl.js'
+
 defineProps({
   field: { type: Object, required: true },
   modelValue: { required: true },

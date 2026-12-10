@@ -3,27 +3,9 @@ import { fieldValidators } from '../config/fieldValidators.js'
 import { expandIRI } from './rdfUtils.js'
 import { applyEncode } from '../config/fieldTransforms.js'
 import { isURI } from './rdfTypeUtils.js'
+import { WELL_KNOWN_PREFIXES } from './namespaces.js'
 
-const PREFIXES = {
-  rdf:    'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
-  dct:    'http://purl.org/dc/terms/',
-  dcat:   'http://www.w3.org/ns/dcat#',
-  dcatap: 'http://data.europa.eu/r5r/',
-  foaf:   'http://xmlns.com/foaf/0.1/',
-  vcard:  'http://www.w3.org/2006/vcard/ns#',
-  skos:   'http://www.w3.org/2004/02/skos/core#',
-  xsd:    'http://www.w3.org/2001/XMLSchema#',
-  rdfs:   'http://www.w3.org/2000/01/rdf-schema#',
-  geo:    'http://www.opengis.net/ont/geosparql#',
-  locn:   'http://www.w3.org/ns/locn#',
-  odrl:   'http://www.w3.org/ns/odrl/2/',
-  adms:   'http://www.w3.org/ns/adms#',
-  prov:   'http://www.w3.org/ns/prov#',
-  spdx:   'http://spdx.org/rdf/terms#',
-  time:   'http://www.w3.org/2006/time#',
-  eli:    'http://data.europa.eu/eli/ontology#',
-  dcatapatdmp: 'http://dcat-ap.at/dev/dmp/',
-}
+const PREFIXES = WELL_KNOWN_PREFIXES
 
 const RDF_NS   = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#'
 const RDF_TYPE = `${RDF_NS}type`
@@ -68,22 +50,44 @@ const pushProp = (props, pred, objs) => {
   props.get(pred).push(...objs)
 }
 
-// Compaction table: the loaded SHACL document's own prefixes (config.prefixes)
-// win over the built-in defaults, so a profile's prefix names are the ones
-// that end up matching its field ids (e.g. dzg:, dcatat:, erh:).
-function buildNs(config) {
-  return [...Object.entries(config?.prefixes || {}), ...Object.entries(PREFIXES)]
+// Fields are matched by full IRI, never by prefix name: a field id is expanded
+// with the profile's own prefixes (config.prefixes, then the built-in table) and
+// compared with the IRI found in the document. So it does not matter which
+// prefix names the document, the SHACL shape or the UI config happen to use
+// for a namespace (a shape that declares `lcon:` for locn still matches
+// `locn:geometry`), and ids written as <full IRIs> work too.
+//
+// Prefixed names are only produced for the *values* the form stores (rdf:type
+// of sub-objects); there the conventional names come first.
+function makeResolver(config) {
+  const ns = [...Object.entries(PREFIXES), ...Object.entries(config?.prefixes || {})]
+  return {
+    ns,
+    expandId(id) {
+      const raw = id.startsWith('<') && id.endsWith('>') ? id.slice(1, -1) : id
+      if (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) || raw.startsWith('urn:')) return raw
+      return expandIRI(raw, config?.prefixes)
+    }
+  }
 }
 
 export class RDFImporter {
   fromJSONLD(text, config) {
-    const parsed = JSON.parse(text)
-    const ns = buildNs(config)
+    let parsed = JSON.parse(text)
+    // A top-level array is a JSON-LD document in expanded form: a list of nodes
+    if (Array.isArray(parsed)) parsed = { '@graph': parsed }
+    if (parsed === null || typeof parsed !== 'object') {
+      throw new Error('Not a JSON-LD document: expected a JSON object (or an array of nodes)')
+    }
+    const rx = makeResolver(config)
+    const ns = rx.ns
 
     // Unwrap @graph: find the root-class node and build a lookup table for sub-nodes
     let doc = parsed
-    let graphIndex = {}
+    let graphIndex = Object.create(null)
     if (Array.isArray(parsed['@graph'])) {
+      // ignore entries that are not nodes (null, numbers, strings)
+      parsed = { ...parsed, '@graph': parsed['@graph'].filter(n => n && typeof n === 'object' && !Array.isArray(n)) }
       for (const node of parsed['@graph']) {
         if (node['@id']) graphIndex[node['@id']] = node
       }
@@ -114,14 +118,16 @@ export class RDFImporter {
       }
     }
 
-    // Normalise a key/type that may be a full URI or a context-alias CURIE to
-    // the config's prefixed form
-    const toKey = (k) => {
+    // A property key may be a full IRI, a CURIE using one of the document's own
+    // @context prefixes, or one of the profile's prefixed names: resolve it to the full IRI
+    const toIri = (k) => {
       if (k.startsWith('@')) return k
       const m = /^([^:/]+):(.+)$/.exec(k)
-      if (m && ctxPrefixes[m[1]]) k = ctxPrefixes[m[1]] + m[2]
-      return k.startsWith('http') ? this._toPrefixed(k, ns) : k
+      if (m && ctxPrefixes[m[1]]) return ctxPrefixes[m[1]] + m[2]
+      return rx.expandId(k)
     }
+    // A type value is stored in prefixed form
+    const toType = (t) => this._toPrefixed(toIri(t), ns)
 
     // Inline @id references to their full objects from the graph index.
     // External URIs not in the graph ({"@id": "https://..."}) become plain strings.
@@ -146,21 +152,20 @@ export class RDFImporter {
       return val
     }
 
-    const jctx = { toKey }
-    const byPred = {}
+    const jctx = { toIri, toType }
+    const byPred = new Map()
     for (const [k, v] of Object.entries(doc)) {
       if (k.startsWith('@')) continue
-      const key = toKey(k)
-      ;(byPred[key] ||= []).push(...this._jsonToObjects(inlineRefs(v), jctx))
+      pushProp(byPred, toIri(k), this._jsonToObjects(inlineRefs(v), jctx))
     }
 
-    const formData = this._assemble(byPred, config)
+    const formData = this._assemble(byPred, config, rx)
 
     // Fallback: use @id as dct:identifier if field is missing
     if (!formData['dct:identifier'] && doc['@id'] && isURI(doc['@id'])) {
       const field = config?.fields?.['dct:identifier']
-      if (!field || !this._isInvalid(doc['@id'], field)) {
-        formData['dct:identifier'] = field?.multiple ? [doc['@id']] : doc['@id']
+      if (field && !this._isInvalid(doc['@id'], field)) {
+        formData['dct:identifier'] = field.multiple ? [doc['@id']] : doc['@id']
       }
     }
 
@@ -168,7 +173,8 @@ export class RDFImporter {
   }
 
   fromRDFXML(text, config) {
-    const ns = buildNs(config)
+    const rx = makeResolver(config)
+    const ns = rx.ns
     const xmlDoc = new DOMParser().parseFromString(text, 'application/xml')
 
     const parseError = xmlDoc.querySelector('parsererror')
@@ -180,17 +186,17 @@ export class RDFImporter {
     const rootEl = xmlDoc.getElementsByTagNameNS(rootIri.slice(0, split), rootIri.slice(split))[0]
     if (!rootEl) throw new Error(`Kein ${rootClass} gefunden`)
 
-    const { props } = this._xmlNode(rootEl, ns)
-    const byPred = Object.fromEntries(props)
+    const { props: byPred } = this._xmlNode(rootEl, ns)
 
     const about = rootEl.getAttributeNS(RDF_NS, 'about')
     // rdf:about doubles as the identifier; the export also writes it as a
     // dct:identifier literal, so don't import the same value twice.
-    if (about && !(byPred['dct:identifier'] || []).some(o => o.value === about)) {
-      byPred['dct:identifier'] = [{ kind: 'iri', value: about }, ...(byPred['dct:identifier'] || [])]
+    const idIri = rx.expandId('dct:identifier')
+    if (about && !(byPred.get(idIri) || []).some(o => o.value === about)) {
+      byPred.set(idIri, [{ kind: 'iri', value: about }, ...(byPred.get(idIri) || [])])
     }
 
-    return this._assemble(byPred, config)
+    return this._assemble(byPred, config, rx)
   }
 
   async fromTurtle(text, config) {
@@ -220,6 +226,8 @@ export class RDFImporter {
     }
 
     const keys = Object.keys(v)
+    // { "@list": [...] } / { "@set": [...] } just wrap a list of values
+    if (keys.length === 1 && (keys[0] === '@list' || keys[0] === '@set')) return this._jsonToObjects(v[keys[0]], jctx)
     const isNode = keys.some(k => k === '@id' || k === '@type' || k.includes(':'))
     if (isNode) {
       if (keys.length === 1 && keys[0] === '@id') return [{ kind: 'iri', value: v['@id'] }]
@@ -242,11 +250,11 @@ export class RDFImporter {
       if (k === '@type' || k === 'rdf:type' || k === RDF_TYPE) {
         // Preserve rdf:type for round-trip export
         const t = Array.isArray(x) ? x[0] : x
-        if (t && !type) type = jctx.toKey(String(t))
+        if (t && !type) type = jctx.toType(String(t))
         continue
       }
       if (k.startsWith('@')) continue
-      pushProp(props, jctx.toKey(k), this._jsonToObjects(x, jctx))
+      pushProp(props, jctx.toIri(k), this._jsonToObjects(x, jctx))
     }
     return { type, props }
   }
@@ -257,9 +265,9 @@ export class RDFImporter {
     const props = new Map()
     let type
     for (const child of el.children) {
-      const pred = this._toPrefixed(child.namespaceURI + child.localName, ns)
+      const pred = child.namespaceURI + child.localName
       const obj = this._xmlProperty(child, ns)
-      if (pred === 'rdf:type' && obj?.kind === 'iri') {
+      if (pred === RDF_TYPE && obj?.kind === 'iri') {
         type ||= this._toPrefixed(obj.value, ns)
         continue
       }
@@ -314,7 +322,8 @@ export class RDFImporter {
   }
 
   _quadsToFormData(quads, config) {
-    const ns = buildNs(config)
+    const rx = makeResolver(config)
+    const ns = rx.ns
     const bySubject = new Map()
     for (const q of quads) {
       const s = q.subject.value
@@ -334,14 +343,14 @@ export class RDFImporter {
     if (!mainSubject) mainSubject = [...bySubject.keys()][0]
 
     const { props } = this._turtleNode(mainSubject, bySubject, ns, new Set([mainSubject]))
-    const formData = this._assemble(Object.fromEntries(props), config)
+    const formData = this._assemble(props, config, rx)
 
     // Fallback: if dct:identifier was discarded (non-URI literal) but the dataset
     // subject itself is a URI, use that as the identifier
     if (!formData['dct:identifier'] && mainSubject && isURI(mainSubject)) {
       const field = config?.fields?.['dct:identifier']
-      if (!field || !this._isInvalid(mainSubject, field)) {
-        formData['dct:identifier'] = mainSubject
+      if (field && !this._isInvalid(mainSubject, field)) {
+        formData['dct:identifier'] = field.multiple ? [mainSubject] : mainSubject
       }
     }
 
@@ -358,7 +367,7 @@ export class RDFImporter {
         type ||= this._toPrefixed(q.object.value, ns)
         continue
       }
-      pushProp(props, this._toPrefixed(q.predicate.value, ns), [this._turtleObject(q.object, bySubject, ns, path)])
+      pushProp(props, q.predicate.value, [this._turtleObject(q.object, bySubject, ns, path)])
     }
     return { type, props }
   }
@@ -376,12 +385,12 @@ export class RDFImporter {
 
   // ── Intermediate model → form data (shared by all formats) ────────────────
 
-  _assemble(byPred, config) {
+  _assemble(byPred, config, rx) {
     const formData = {}
     for (const [fieldId, field] of Object.entries(config?.fields || {})) {
-      const objs = byPred[fieldId]
+      const objs = byPred.get(rx.expandId(fieldId))
       if (!objs?.length) continue
-      const val = this._finalize(this._toFormValue(objs, field), field)
+      const val = this._finalize(this._toFormValue(objs, field, rx), field)
       if (val !== undefined) formData[fieldId] = val
     }
     return formData
@@ -395,7 +404,7 @@ export class RDFImporter {
 
   // Recursive: objects / distribution items call back into this for each of
   // their own subFields, at any depth.
-  _toFormValue(objs, field) {
+  _toFormValue(objs, field, rx) {
     const { type, multiple } = field
 
     if (type === 'langstring') {
@@ -417,7 +426,7 @@ export class RDFImporter {
       for (const o of objs) {
         const node = o.resolve?.()
         if (!node) continue
-        const item = this._nodeToObject(node, subFields)
+        const item = this._nodeToObject(node, subFields, rx)
         if (!item['rdf:type']) item['rdf:type'] = 'dcat:Distribution'
         const keep = keyed
           ? item['dcat:accessURL'] || item['dcat:downloadURL']
@@ -429,7 +438,7 @@ export class RDFImporter {
 
     if (type === 'object') {
       const node = objs.find(o => o.resolve)?.resolve()
-      return node ? this._nodeToObject(node, field.subFields || []) : {}
+      return node ? this._nodeToObject(node, field.subFields || [], rx) : {}
     }
 
     // text, textarea, uri, date, select, number — skip nodes
@@ -441,20 +450,20 @@ export class RDFImporter {
     return values[0] ?? ''
   }
 
-  _nodeToObject(node, subFields) {
+  _nodeToObject(node, subFields, rx) {
     const result = {}
     if (node.type) result['rdf:type'] = node.type
-    const byId = new Map(subFields.map(sf => [sf.id, sf]))
+    const byIri = new Map(subFields.map(sf => [rx.expandId(sf.id), sf]))
     for (const [pred, objs] of node.props) {
-      let sf = byId.get(pred)
+      let sf = byIri.get(pred)
       if (!sf) {
-        if (byId.size > 0) continue
-        sf = { id: pred, type: 'text' }
+        if (byIri.size > 0) continue
+        sf = { id: this._toPrefixed(pred, rx.ns), type: 'text' }
       }
-      const val = this._finalize(this._toFormValue(objs, sf), sf)
+      const val = this._finalize(this._toFormValue(objs, sf, rx), sf)
       if (val === undefined || this._isEmptyValue(val)) continue
-      const clean = SUBFIELD_CLEAN[pred]
-      result[pred] = !clean ? val
+      const clean = SUBFIELD_CLEAN[sf.id]
+      result[sf.id] = !clean ? val
         : Array.isArray(val) ? val.map(v => (typeof v === 'string' ? clean(v) : v))
         : typeof val === 'string' ? clean(val) : val
     }

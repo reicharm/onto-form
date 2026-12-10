@@ -16,10 +16,10 @@
                   <p v-if="dist['dct:title']" class="viewer-dist-title">{{ distText(dist['dct:title']) }}</p>
                   <p v-if="dist['dct:description']" class="viewer-dist-desc">{{ distText(dist['dct:description']) }}</p>
                   <div class="viewer-dist-links">
-                    <a v-if="dist['dcat:downloadURL']" :href="String(dist['dcat:downloadURL'])" target="_blank" rel="noopener" class="viewer-link">
+                    <a v-if="safeHref(dist['dcat:downloadURL'])" :href="safeHref(dist['dcat:downloadURL'])" target="_blank" rel="noopener" class="viewer-link">
                       {{ lang === 'de' ? 'Download' : 'Download' }}
                     </a>
-                    <a v-else-if="dist['dcat:accessURL']" :href="String(dist['dcat:accessURL'])" target="_blank" rel="noopener" class="viewer-link">
+                    <a v-else-if="safeHref(dist['dcat:accessURL'])" :href="safeHref(dist['dcat:accessURL'])" target="_blank" rel="noopener" class="viewer-link">
                       {{ lang === 'de' ? 'Zugang' : 'Access' }}
                     </a>
                     <span v-if="dist['dct:format']" class="viewer-format">{{ distText(dist['dct:format']) }}</span>
@@ -56,6 +56,7 @@
 </template>
 
 <script setup>
+import { safeHref } from '../utils/safeUrl.js'
 import { computed } from 'vue'
 
 const props = defineProps({

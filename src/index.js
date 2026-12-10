@@ -27,6 +27,7 @@ export { RDFImporter }              from './services/RDFImporter.js'
 export { RDFExporter }              from './services/RDFExporter.js'
 export { SHACLValidationService }   from './services/SHACLValidationService.js'
 export { FileUploader }             from './services/FileUploader.js'
+export { suggestionsStore }         from './services/SuggestionsStore.js'
 
 // ── Configuration ─────────────────────────────────────────────────────────────
 export { configure, assetUrl }        from './config/ontoFormConfig.js'

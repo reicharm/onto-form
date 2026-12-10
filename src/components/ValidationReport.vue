@@ -40,8 +40,8 @@
           <span class="sev-count">({{ bySeverity[sev].length }})</span>
         </div>
         <div
-          v-for="v in bySeverity[sev]"
-          :key="v.fieldId + '|' + v.constraint"
+          v-for="(v, i) in bySeverity[sev]"
+          :key="v.fieldId + '|' + v.constraint + '|' + i"
           class="violation-row"
           :class="'row-' + v.severity"
         >
@@ -79,10 +79,18 @@ const props = defineProps({
 
 defineEmits(['close', 'navigate'])
 
+// SHACL severities arrive as 'violation' | 'warning' | 'info', but hosts and
+// other validators spell them 'Violation', 'sh:Warning', 'critical', ...: those
+// are normalised, and an unknown one counts as a violation rather than vanishing.
+function severityOf(v) {
+  const s = String(v?.severity ?? '').toLowerCase().replace(/^sh:/, '')
+  return s === 'warning' || s === 'info' ? s : 'violation'
+}
+
 const bySeverity = computed(() => {
   const map = { violation: [], warning: [], info: [] }
   for (const v of props.violations) {
-    map[v.severity]?.push(v)
+    map[severityOf(v)].push({ ...v, severity: severityOf(v) })
   }
   return map
 })

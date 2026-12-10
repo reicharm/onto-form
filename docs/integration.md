@@ -22,7 +22,7 @@ npm install git+https://github.com/reicharm/onto-form.git
 CSS importieren (einmalig in `main.js` oder `main.ts`):
 
 ```js
-import 'onto-form/style.css'
+import '@reicharm/onto-form/style.css'
 ```
 
 ### Build-Voraussetzung: Vite
@@ -37,19 +37,27 @@ Das Repository committet **kein** fertig gebautes `dist/`-Verzeichnis. Stattdess
 
 `vite build --mode lib` (nicht `BUILD_LIB=1 vite build`) wird bewusst über Vites natives `--mode`-Flag statt einer Shell-gesetzten Umgebungsvariable gesteuert — die Zuweisungssyntax unterscheidet sich zwischen Shells (`FOO=1 cmd` unter bash/zsh vs. `set FOO=1&& cmd` unter Windows `cmd.exe`), und es gibt keinen Aufruf, der ohne Zusatzpaket (z. B. `cross-env`) auf beiden funktioniert. `--mode` ist plattformunabhängig.
 
+### TypeScript
+
+Das Paket liefert seine Typdeklarationen mit (`src/index.d.ts`, eingetragen unter `types` und im `exports`-Eintrag), sie funktionieren mit `moduleResolution` `Bundler`, `Node16` und `Node10`. Die Typen werden in den Tests mit dem echten TypeScript-Compiler gegen die hier dokumentierte Nutzung geprüft.
+
+### Server-Side-Rendering (Nuxt, Vite-SSR)
+
+Die Library lässt sich ohne `window`/`document` importieren und serverseitig rendern. Die Kartenfelder laden Leaflet erst im Browser (nach dem Mounten); auf dem Server erscheint an ihrer Stelle nur der leere Kartenrahmen. `RDFExporter`, `RDFImporter` (JSON-LD, Turtle) und `FormConfigResolver` laufen auch in reinem Node; `RDFImporter.fromRDFXML` braucht einen `DOMParser`.
+
 ### Verwendungsmuster
 
 **a) Plugin** – registriert `<MetadataForm>` global:
 
 ```js
-import { OntoFormPlugin } from 'onto-form'
+import { OntoFormPlugin } from '@reicharm/onto-form'
 app.use(OntoFormPlugin)
 ```
 
 **b) Direktimport** – Komponente wird lokal importiert:
 
 ```js
-import { MetadataForm } from 'onto-form'
+import { MetadataForm } from '@reicharm/onto-form'
 ```
 
 ---
@@ -61,8 +69,8 @@ import { MetadataForm } from 'onto-form'
 ```js
 import { createApp } from 'vue'
 import App from './App.vue'
-import { OntoFormPlugin, configure } from 'onto-form'
-import 'onto-form/style.css'
+import { OntoFormPlugin, configure } from '@reicharm/onto-form'
+import '@reicharm/onto-form/style.css'
 
 configure({
   assetsBaseUrl: '/ontoform-assets/'
@@ -88,7 +96,7 @@ app.mount('#app')
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { FormConfigResolver } from 'onto-form'
+import { FormConfigResolver } from '@reicharm/onto-form'
 
 const formConfig = ref(null)
 const formData = ref({})
@@ -117,7 +125,9 @@ configure({
 })
 ```
 
-`assetsBaseUrl` muss mit `/` enden. Der Resolver hängt die Pfade `shacl/`, `config/` und `vocabularies/` direkt an diese URL.
+Ein fehlender abschließender `/` bei `assetsBaseUrl` wird ergänzt (`'/assets'` und `'/assets/'` sind gleichwertig); absolute URLs (`https://cdn.example.com/onto/`) sind erlaubt. Der Resolver hängt die Pfade `shacl/`, `config/` und `vocabularies/` direkt an diese URL. Die Einstellung gilt global für die gesamte Seite, nicht pro Komponenteninstanz.
+
+Die Funktionen unter `extend` sind registriert, sobald `configure()` zurückkehrt — ein sofort folgendes `app.mount()` sieht sie also schon beim ersten Rendern.
 
 Details zu `extend` siehe [extending.md](./extending.md).
 
@@ -155,7 +165,7 @@ OntoForm selbst hat keinen eingebauten Standard-Auswahl-Mechanismus — die einb
 `BUILTIN_STANDARDS` ist ein Array von `{ id, label }`-Objekten für die Standards, deren SHACL- und UI-Config-Dateien bereits im Paket enthalten sind — nützlich, um eine eigene Auswahl-UI zu befüllen:
 
 ```js
-import { BUILTIN_STANDARDS, FormConfigResolver } from 'onto-form'
+import { BUILTIN_STANDARDS, FormConfigResolver } from '@reicharm/onto-form'
 
 // eigene Standards zu den eingebauten hinzufügen
 const standards = [...BUILTIN_STANDARDS, { id: 'mein-standard', label: 'Mein Standard' }]
@@ -171,7 +181,7 @@ const standards = [...BUILTIN_STANDARDS, { id: 'mein-standard', label: 'Mein Sta
 
 <script setup>
 import { ref, watch } from 'vue'
-import { FormConfigResolver } from 'onto-form'
+import { FormConfigResolver } from '@reicharm/onto-form'
 
 const selectedStandard = ref('dcat-ap-at')
 const formConfig = ref(null)
@@ -211,7 +221,7 @@ const formData = ref({
 ### RDF-Import
 
 ```js
-import { RDFImporter } from 'onto-form'
+import { RDFImporter } from '@reicharm/onto-form'
 
 const importer = new RDFImporter()
 const imported = await importer.fromTurtle(turtleText, formConfig)
@@ -231,7 +241,7 @@ formData.value = { ...formData.value, ...imported }
 ### RDF-Export
 
 ```js
-import { RDFExporter } from 'onto-form'
+import { RDFExporter } from '@reicharm/onto-form'
 
 const exporter = new RDFExporter()
 const jsonld  = await exporter.toJSONLD(formData.value, formConfig)
@@ -241,7 +251,30 @@ const rdfxml  = await exporter.toRDFXML(formData.value, formConfig)
 
 `formConfig` ist das Ergebnis von `FormConfigResolver.resolve()`. Der Exporter liest daraus alles, was er braucht: `rootClass` (Typ des Wurzelknotens), `prefixes` (die `@prefix`-Deklarationen des SHACL-Dokuments, z. B. `dzg:`) und `fields` (Feldkonfiguration — daraus kennt er den exakten XSD-Datentyp numerischer Felder wie `dcat:byteSize`, die als `"1"^^xsd:nonNegativeInteger` ausgegeben werden). **Übergeben Sie deshalb immer die aufgelöste Config** und nicht nur die Formulardaten bzw. einen `standard`-String: ohne `fields` werden Zahlen als untypisierte Literale exportiert, ohne `prefixes` fehlen die Namespace-Deklarationen eigener Profile.
 
+Ruft man den Exporter ohne Feldmetadaten auf, gibt er einmalig eine Warnung in der Konsole aus (`[RDFExporter] No field metadata was passed …`), damit ein falscher Aufruf nicht unbemerkt als normaler, nur untypisierter Export durchgeht.
+
 Gleichwertig ist die Positionsform `toTurtle(formData, standard, rootClass, prefixes, fields)` (so ruft `ExportPanel` den Exporter auf).
+
+**Wie** ein einfacher Wert geschrieben wird (IRI oder Literal, welcher Datentyp), bestimmt in dieser Reihenfolge:
+
+1. **Die SHACL-Shapes** – `formConfig.shapeConstraints`, vom `FormConfigResolver` aus derselben SHACL-Datei extrahiert, mit der z. B. auch der Server validiert. Für jeden Knoten (Datensatz, Kontaktstelle, Herausgeber, Distribution …) gelten die Shapes seiner Klasse (`rdf:type`, wie bei einem SHACL-Validator über `sh:targetClass`) und die per `sh:class`/`sh:node` (bzw. `sh:shape`) an der Eigenschaft referenzierten – inkl. wiederverwendbarer Werte-Shapes wie DCAT-APs `DateOrDateTimeDataType_Shape` und vererbter Shapes (`sh:node` auf Shape-Ebene).
+   - `sh:nodeKind sh:IRI` → IRI; eine E-Mail-Adresse wird `mailto:…`, eine Telefonnummer `tel:…`
+   - `sh:datatype` (auch Alternativen in `sh:or`) → Literal mit dem passenden Datentyp (`xsd:date` vs. `xsd:dateTime` nach Wert; ist nur `xsd:dateTime` erlaubt, wird ein reines Datum zu `…T00:00:00`)
+   - `sh:nodeKind sh:Literal` ohne Datentyp → Literal, Datentyp ggf. aus dem Feldtyp
+   - `sh:BlankNodeOrIRI` oder `sh:class` → IRI, wenn der Wert eine gültige IRI ist
+2. **Der Feldtyp** aus `fields`, wo die Shapes nichts vorgeben:
+
+| Feldtyp | Ausgabe |
+| --- | --- |
+| `text`, `textarea`, `langstring` | Literal (auch wenn der Text wie eine URL oder ein Datum aussieht) |
+| `uri`, `select`, `multiselect`, `searchselect` | IRI; ein Wert, der keine gültige IRI ist (z. B. mit Leerzeichen), als Literal |
+| `date` | `xsd:date` (`JJJJ-MM-TT`) bzw. `xsd:dateTime` (mit Uhrzeit) |
+| `number` | Literal mit dem XSD-Datentyp des Felds |
+| `map` | `geo:wktLiteral` für WKT, sonst wie `uri` |
+
+3. **Ohne Shape-Vorgabe und Feldkonfiguration** wird der Typ wie bisher aus dem Wert abgeleitet – eine IRI mit Leerzeichen o. Ä. entsteht dabei nie.
+
+Positionsform mit Shapes: `toTurtle(formData, standard, rootClass, prefixes, fields, shapeConstraints)`.
 
 ---
 
@@ -286,7 +319,7 @@ Ohne `draft-action` gibt es nur den Export-Button; `export` liefert dann immer `
 
 ## 7. CSS-Theming
 
-Alle OntoForm-Komponentenstile sind auf die jeweilige Komponente gescoped (Vue `<style scoped>`) und wirken nicht auf Elemente außerhalb von OntoForm. `onto-form/style.css` definiert zusätzlich die Standardwerte aller CSS Custom Properties auf `:root` (siehe Tabelle unten) — das sind reine Variablendefinitionen ohne Element-Selektoren, sie verändern also nichts an bestehenden Elementen der Host-Anwendung, solange diese die Variablennamen nicht selbst verwendet. `onto-form/style.css` enthält **keine** globalen Resets oder `body`-Regeln — diese sind ausschließlich Teil der eigenständigen Demo-App (`main.js`) und werden beim Bibliotheks-Build nicht mit ausgeliefert.
+Alle OntoForm-Komponentenstile sind auf die jeweilige Komponente gescoped (Vue `<style scoped>`) und wirken nicht auf Elemente außerhalb von OntoForm. `@reicharm/onto-form/style.css` definiert zusätzlich die Standardwerte aller CSS Custom Properties auf `:root` (siehe Tabelle unten) — das sind reine Variablendefinitionen ohne Element-Selektoren, sie verändern also nichts an bestehenden Elementen der Host-Anwendung, solange diese die Variablennamen nicht selbst verwendet. `@reicharm/onto-form/style.css` enthält **keine** globalen Resets oder `body`-Regeln — diese sind ausschließlich Teil der eigenständigen Demo-App (`main.js`) und werden beim Bibliotheks-Build nicht mit ausgeliefert.
 
 CSS Custom Properties können in der einbettenden Anwendung überschrieben werden — entweder global (überschreibt den `:root`-Standardwert) oder gescoped auf `.ontoform`:
 
@@ -320,7 +353,7 @@ Die Standardwerte sind in `src/styles/theme.css` definiert.
 OntoForm verwaltet keine Zugangsdaten. Für den Datei-Upload an externe APIs registriert die einbettende Anwendung einen Auth-Provider:
 
 ```js
-import { FileUploader } from 'onto-form'
+import { FileUploader } from '@reicharm/onto-form'
 
 FileUploader.setAuthProvider(async (config) => ({
   Authorization: `Bearer ${myAuthStore.getToken()}`
@@ -328,6 +361,10 @@ FileUploader.setAuthProvider(async (config) => ({
 ```
 
 Die Funktion wird vor jedem Upload aufgerufen; ihr Rückgabewert wird mit den statischen Header-Konfigurationen gemergt. Zugangsdaten werden ausschließlich im Arbeitsspeicher der Seite gehalten und nicht persistiert. Mit `FileUploader.setAuthProvider(null)` wird der Hook wieder entfernt.
+
+### Fremde Dokumente anzeigen
+
+Importierte oder von Dritten geladene RDF-Dokumente (`OntoViewer` mit `dataUrl`, `ImportPanel`) können beliebige Werte enthalten. OntoForm behandelt sie als Text: Werte werden nie als HTML interpretiert, und nur `http(s):`- und `mailto:`-Adressen werden zu Links — `javascript:`- oder `data:`-Werte erscheinen als reiner Text. Der Export schreibt jeden Wert so, dass das Dokument gültig bleibt (Steuerzeichen, ungültige Sprach-Tags und unzulässige IRI-Zeichen können es nicht brechen). Zusätzlich sollte die Host-Anwendung eine Content-Security-Policy setzen.
 
 ---
 
@@ -343,4 +380,4 @@ npm run build
 npm run build:lib
 ```
 
-`npm run build:lib` erzeugt `dist/onto-form.js` (ESM), `dist/onto-form.cjs` und `dist/style.css`. Diese Dateien werden beim npm-Publish ausgeliefert.
+`npm run build:lib` erzeugt `dist/onto-form.es.js` (ESM), `dist/onto-form.umd.cjs` (CommonJS/UMD) und `dist/onto-form.css`. Diese Dateien werden beim npm-Publish ausgeliefert.

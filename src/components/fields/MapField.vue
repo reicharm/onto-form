@@ -37,18 +37,9 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useTranslations } from '../../composables/useTranslations.js'
-import L from 'leaflet'
+import { loadLeafletWithDrawing } from '../../services/leafletLoader.js'
 import 'leaflet/dist/leaflet.css'
-import '@geoman-io/leaflet-geoman-free'
 import '@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css'
-
-// Fix Leaflet default marker icons broken by bundlers
-delete L.Icon.Default.prototype._getIconUrl
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: new URL('leaflet/dist/images/marker-icon-2x.png', import.meta.url).href,
-  iconUrl:       new URL('leaflet/dist/images/marker-icon.png',   import.meta.url).href,
-  shadowUrl:     new URL('leaflet/dist/images/marker-shadow.png', import.meta.url).href,
-})
 
 const props = defineProps({
   field: Object,
@@ -63,10 +54,19 @@ const label   = computed(() => props.field.label?.[props.lang] || props.field.la
 const mapEl   = ref(null)
 const drawMode = ref(null)
 
+let L = null
 let map = null
 let drawnLayer = null
+let disposed = false
 
-onMounted(() => {
+onMounted(async () => {
+  try {
+    L = await loadLeafletWithDrawing()
+  } catch (err) {
+    console.warn('[OntoForm] The map could not be loaded:', err)
+    return
+  }
+  if (disposed) return
   map = L.map(mapEl.value).setView([47.5, 13.5], 6)
 
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -92,9 +92,10 @@ watch(() => props.modelValue, val => {
   if (val) showWKT(val)
 })
 
-onBeforeUnmount(() => { map?.remove() })
+onBeforeUnmount(() => { disposed = true; map?.remove(); map = null })
 
 function activateDraw(mode) {
+  if (!map) return
   if (drawMode.value === mode) {
     map.pm.disableDraw()
     drawMode.value = null
@@ -110,7 +111,7 @@ function activateDraw(mode) {
 
 function clearShape() {
   if (drawnLayer) { drawnLayer.remove(); drawnLayer = null }
-  map.pm.disableDraw()
+  map?.pm.disableDraw()
   drawMode.value = null
   emit('update:modelValue', '')
 }
@@ -130,6 +131,7 @@ function layerToWKT(layer) {
 }
 
 function showWKT(wkt) {
+  if (!map) return
   const match = wkt.match(/POLYGON\s*\(\(([^)]+)\)\)/i)
   if (!match) return
   const latlngs = match[1].split(',').map(pair => {

@@ -26,9 +26,9 @@ describe('ExportPanel rootClass', () => {
       }
     })
 
-    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dcat-ap-at-catalogue', 'dcat:Catalog', {}, {})
-    expect(toTurtleMock).toHaveBeenCalledWith({}, 'dcat-ap-at-catalogue', 'dcat:Catalog', {}, {})
-    expect(toRDFXMLMock).toHaveBeenCalledWith({}, 'dcat-ap-at-catalogue', 'dcat:Catalog', {}, {})
+    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dcat-ap-at-catalogue', 'dcat:Catalog', {}, {}, null)
+    expect(toTurtleMock).toHaveBeenCalledWith({}, 'dcat-ap-at-catalogue', 'dcat:Catalog', {}, {}, null)
+    expect(toRDFXMLMock).toHaveBeenCalledWith({}, 'dcat-ap-at-catalogue', 'dcat:Catalog', {}, {}, null)
   })
 
   it('defaults to dcat:Dataset when no rootClass prop is given', () => {
@@ -40,7 +40,7 @@ describe('ExportPanel rootClass', () => {
       }
     })
 
-    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dcat-ap-at', 'dcat:Dataset', {}, {})
+    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dcat-ap-at', 'dcat:Dataset', {}, {}, null)
   })
 })
 
@@ -57,9 +57,9 @@ describe('ExportPanel prefixes', () => {
       }
     })
 
-    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', prefixes, {})
-    expect(toTurtleMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', prefixes, {})
-    expect(toRDFXMLMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', prefixes, {})
+    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', prefixes, {}, null)
+    expect(toTurtleMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', prefixes, {}, null)
+    expect(toRDFXMLMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', prefixes, {}, null)
   })
 })
 
@@ -76,8 +76,21 @@ describe('ExportPanel fields', () => {
       }
     })
 
-    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', {}, fields)
-    expect(toTurtleMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', {}, fields)
-    expect(toRDFXMLMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', {}, fields)
+    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', {}, fields, null)
+    expect(toTurtleMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', {}, fields, null)
+    expect(toRDFXMLMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', {}, fields, null)
+  })
+})
+
+describe('ExportPanel shapeConstraints', () => {
+  it('passes the shapes file\'s constraints through, so values are typed as the shapes require', () => {
+    const shapeConstraints = { shapes: { 'urn:KindShape': { targetClasses: ['vcard:Kind'], props: {} } } }
+    mount(ExportPanel, {
+      props: { formData: {}, standard: 'dzg', rootClass: 'dcat:Dataset', shapeConstraints, lang: 'de' }
+    })
+
+    expect(toJSONLDMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', {}, {}, shapeConstraints)
+    expect(toTurtleMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', {}, {}, shapeConstraints)
+    expect(toRDFXMLMock).toHaveBeenCalledWith({}, 'dzg', 'dcat:Dataset', {}, {}, shapeConstraints)
   })
 })

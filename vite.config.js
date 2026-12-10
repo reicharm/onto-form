@@ -25,6 +25,9 @@ export default defineConfig(({ mode }) => {
     },
 
     ...(isLibBuild ? {
+      // The assets in public/ ship with the package as public/ (hosts copy them
+      // to their assetsBaseUrl); don't duplicate them inside dist/ as well.
+      publicDir: false,
       build: {
         lib: {
           entry: resolve(__dirname, 'src/index.js'),
@@ -33,10 +36,14 @@ export default defineConfig(({ mode }) => {
           fileName: (format) => format === 'umd' ? 'onto-form.umd.cjs' : `onto-form.${format}.js`
         },
         rollupOptions: {
-          // Vue is a peer dependency — never bundle it
-          external: ['vue'],
+          // Vue is a peer dependency — never bundle it. Leaflet and Leaflet-Geoman
+          // read `window` when they are evaluated: bundled into the UMD/CJS build
+          // they would run at load time and crash `require()` on the server.
+          // As externals they are only loaded on demand, by the map components
+          // (see services/leafletLoader.js), through the host's own bundler/resolver.
+          external: ['vue', 'leaflet', '@geoman-io/leaflet-geoman-free'],
           output: {
-            globals: { vue: 'Vue' },
+            globals: { vue: 'Vue', leaflet: 'L', '@geoman-io/leaflet-geoman-free': 'L' },
             // Keep CSS in a separate file so host apps can opt out
             assetFileNames: 'onto-form.[ext]'
           }
