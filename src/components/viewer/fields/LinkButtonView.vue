@@ -2,9 +2,9 @@
   <div class="link-button-view">
     <template v-if="Array.isArray(modelValue)">
       <a
-        v-for="(uri, i) in modelValue.filter(Boolean)"
+        v-for="(uri, i) in modelValue.filter(safeHref)"
         :key="i"
-        :href="uri"
+        :href="safeHref(uri)"
         target="_blank"
         rel="noopener noreferrer"
         class="link-btn"
@@ -14,8 +14,8 @@
       </a>
     </template>
     <a
-      v-else-if="modelValue"
-      :href="modelValue"
+      v-else-if="safeHref(modelValue)"
+      :href="safeHref(modelValue)"
       target="_blank"
       rel="noopener noreferrer"
       class="link-btn"
@@ -28,6 +28,7 @@
 
 <script setup>
 import { computed } from 'vue'
+import { safeHref } from '../../../utils/safeUrl.js'
 import { resolveLangValue } from '../../../utils/resolveLangValue.js'
 
 const props = defineProps({
