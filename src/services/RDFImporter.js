@@ -164,8 +164,8 @@ export class RDFImporter {
     // Fallback: use @id as dct:identifier if field is missing
     if (!formData['dct:identifier'] && doc['@id'] && isURI(doc['@id'])) {
       const field = config?.fields?.['dct:identifier']
-      if (!field || !this._isInvalid(doc['@id'], field)) {
-        formData['dct:identifier'] = field?.multiple ? [doc['@id']] : doc['@id']
+      if (field && !this._isInvalid(doc['@id'], field)) {
+        formData['dct:identifier'] = field.multiple ? [doc['@id']] : doc['@id']
       }
     }
 
@@ -349,8 +349,8 @@ export class RDFImporter {
     // subject itself is a URI, use that as the identifier
     if (!formData['dct:identifier'] && mainSubject && isURI(mainSubject)) {
       const field = config?.fields?.['dct:identifier']
-      if (!field || !this._isInvalid(mainSubject, field)) {
-        formData['dct:identifier'] = mainSubject
+      if (field && !this._isInvalid(mainSubject, field)) {
+        formData['dct:identifier'] = field.multiple ? [mainSubject] : mainSubject
       }
     }
 

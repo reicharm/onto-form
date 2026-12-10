@@ -63,6 +63,12 @@ watch(() => props.modelValue, (val) => {
   draft.value = { ...(val || {}) }
 }, { deep: true })
 
+// Reopening starts from the saved distribution: edits that were cancelled must
+// not come back (the modal stays mounted and only toggles `show`).
+watch(() => props.show, (open) => {
+  if (open) draft.value = { ...(props.modelValue || {}) }
+})
+
 // Save is only blocked by required sub-fields, driven by config —
 // same rule the inline form uses (useValidation's required check).
 const canSave = computed(() =>

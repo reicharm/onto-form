@@ -90,8 +90,28 @@ const currentContent = computed(() => {
   return rdfxml.value
 })
 
+// navigator.clipboard only exists on secure origins (https, localhost) and may be
+// denied by a permissions policy: fall back to execCommand, and if that fails too
+// leave the button unchanged instead of throwing.
+function legacyCopy(text) {
+  const area = document.createElement('textarea')
+  area.value = text
+  area.style.cssText = 'position:fixed;opacity:0'
+  document.body.appendChild(area)
+  area.select()
+  let ok = false
+  try { ok = document.execCommand('copy') } catch { /* not supported */ }
+  area.remove()
+  return ok
+}
+
 async function copy() {
-  await navigator.clipboard.writeText(currentContent.value)
+  try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(currentContent.value)
+    else if (!legacyCopy(currentContent.value)) return
+  } catch {
+    return
+  }
   copied.value = true
   setTimeout(() => copied.value = false, 2000)
 }
