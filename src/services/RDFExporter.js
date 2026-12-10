@@ -1,14 +1,10 @@
 import { isURI, isDate, isWKT } from './rdfTypeUtils.js'
 import { expandXsdDatatype } from './numericDatatypes.js'
+import { WELL_KNOWN_PREFIXES, CORE_PREFIXES } from './namespaces.js'
 
+// JSON-LD term definitions (value coercion). The prefix definitions are added
+// per export, see namespacesFor().
 const CONTEXT = {
-  dct: 'http://purl.org/dc/terms/',
-  dcat: 'http://www.w3.org/ns/dcat#',
-  foaf: 'http://xmlns.com/foaf/0.1/',
-  skos: 'http://www.w3.org/2004/02/skos/core#',
-  vcard: 'http://www.w3.org/2006/vcard/ns#',
-  xsd: 'http://www.w3.org/2001/XMLSchema#',
-  rdfs: 'http://www.w3.org/2000/01/rdf-schema#',
   'dct:title': { '@container': '@language' },
   'dct:description': { '@container': '@language' },
   'dct:issued': { '@type': 'xsd:date' },
@@ -17,16 +13,7 @@ const CONTEXT = {
   'dcat:downloadURL': { '@type': '@id' },
   'dct:publisher': { '@type': '@id' },
   'dcat:theme': { '@type': '@id' },
-  'dct:spatial': { '@type': '@id' },
-  dcatapatdmp: 'http://dcat-ap.at/dev/dmp/'
-}
-
-// Merge the SHACL document's own @prefix declarations (as resolved by
-// SHACLParser/BaseConfigResolver, e.g. DZG's dzg:/dcatat:/stat: namespaces)
-// on top of a base prefix map. Document prefixes win on a name collision,
-// since they reflect what the loaded profile actually declared.
-function mergePrefixes(base, docPrefixes) {
-  return { ...base, ...(docPrefixes || {}) }
+  'dct:spatial': { '@type': '@id' }
 }
 
 const GEO_NS = 'http://www.opengis.net/ont/geosparql#'
@@ -194,6 +181,54 @@ function xmlProperty(pred, node, indent) {
   return `${pad}<${pred}>\n${pad}  <${tag}>\n${inner}\n${pad}  </${tag}>\n${pad}</${pred}>`
 }
 
+
+// ── Namespaces ────────────────────────────────────────────────────────────────
+// Every export declares the core namespaces, every prefix the data actually
+// uses (looked up in the profile's own @prefix declarations first, then the
+// library's well-known table), and all of the profile's own prefixes. A prefix
+// that is used but declared nowhere would make the document invalid, so say so.
+
+const prefixOf = (name) => {
+  const i = name.indexOf(':')
+  return i > 0 && !name.startsWith('//', i + 1) ? name.slice(0, i) : null
+}
+
+function collectPrefixes(props, used) {
+  for (const { pred, objs } of props) {
+    used.add(prefixOf(pred))
+    for (const o of objs) {
+      if (o.kind === 'literal' && o.datatype) used.add(prefixOf(o.datatype))
+      if (o.kind === 'bnode') {
+        if (o.type) used.add(prefixOf(o.type))
+        collectPrefixes(o.props, used)
+      }
+    }
+  }
+  return used
+}
+
+const warnedPrefixes = new Set()
+
+function namespacesFor(props, rootClass, docPrefixes) {
+  const known = { ...WELL_KNOWN_PREFIXES, ...(docPrefixes || {}) }
+  const used = collectPrefixes(props, new Set([prefixOf(rootClass)]))
+  used.delete(null)
+  const ns = {}
+  for (const p of CORE_PREFIXES) ns[p] = known[p]
+  for (const p of used) if (known[p]) ns[p] = known[p]
+  Object.assign(ns, docPrefixes || {})
+  const unknown = [...used].filter(p => !known[p] && !warnedPrefixes.has(p))
+  if (unknown.length) {
+    unknown.forEach(p => warnedPrefixes.add(p))
+    console.warn(
+      `[RDFExporter] The prefix(es) ${unknown.map(p => `"${p}:"`).join(', ')} are used but not declared by the profile ` +
+      'or known to the library, so the exported document will not be valid RDF. Declare them in the SHACL ' +
+      "shape's @prefix list."
+    )
+  }
+  return ns
+}
+
 // Host apps pass the resolved config straight through —
 // exporter.toTurtle(formData, formConfig) — so rootClass, the SHACL document's
 // prefixes and the field metadata (numeric datatypes) all come from it. The
@@ -224,32 +259,20 @@ function warnIfNoFieldMetadata(formData, fields) {
 export class RDFExporter {
   toJSONLD(formData, standardOrConfig, rootClass = 'dcat:Dataset', prefixes, fields) {
     ;({ rootClass, prefixes, fields } = exportOptions(formData, standardOrConfig, rootClass, prefixes, fields))
-    const context = { ...CONTEXT }
-    for (const [prefix, ns] of Object.entries(prefixes || {})) {
-      if (ns) context[prefix] = ns
-    }
+    const props = buildProps(formData, fields)
     const doc = {
-      '@context': context,
+      '@context': { ...namespacesFor(props, rootClass, prefixes), ...CONTEXT },
       '@type': rootClass,
       '@id': identifierOf(formData) && isURI(identifierOf(formData)) ? identifierOf(formData) : `_:dataset_${Date.now()}`,
-      ...jsonProps(buildProps(formData, fields))
+      ...jsonProps(props)
     }
     return JSON.stringify(doc, null, 2)
   }
 
   toRDFXML(formData, standardOrConfig, rootClass = 'dcat:Dataset', prefixes, fields) {
     ;({ rootClass, prefixes, fields } = exportOptions(formData, standardOrConfig, rootClass, prefixes, fields))
-    const nsMap = mergePrefixes({
-      rdf: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
-      dct: 'http://purl.org/dc/terms/',
-      dcat: 'http://www.w3.org/ns/dcat#',
-      foaf: 'http://xmlns.com/foaf/0.1/',
-      skos: 'http://www.w3.org/2004/02/skos/core#',
-      vcard: 'http://www.w3.org/2006/vcard/ns#',
-      xsd: 'http://www.w3.org/2001/XMLSchema#',
-      rdfs: 'http://www.w3.org/2000/01/rdf-schema#',
-      dcatapatdmp: 'http://dcat-ap.at/dev/dmp/'
-    }, prefixes)
+    const props = buildProps(formData, fields)
+    const nsMap = namespacesFor(props, rootClass, prefixes)
     const nsDecls = Object.entries(nsMap)
       .map(([prefix, ns]) => `  xmlns:${prefix}="${ns}"`)
       .join('\n')
@@ -257,8 +280,7 @@ export class RDFExporter {
     const id = identifierOf(formData)
     const aboutAttr = id && isURI(id) ? ` rdf:about="${escapeXML(id)}"` : ''
 
-    const lines = buildProps(formData, fields)
-      .flatMap(p => p.objs.map(o => xmlProperty(p.pred, o, 4)))
+    const lines = props.flatMap(p => p.objs.map(o => xmlProperty(p.pred, o, 4)))
 
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
@@ -272,18 +294,8 @@ export class RDFExporter {
 
   toTurtle(formData, standardOrConfig, rootClass = 'dcat:Dataset', docPrefixes, fields) {
     ;({ rootClass, prefixes: docPrefixes, fields } = exportOptions(formData, standardOrConfig, rootClass, docPrefixes, fields))
-    const nsMap = mergePrefixes({
-      dct: 'http://purl.org/dc/terms/',
-      dcat: 'http://www.w3.org/ns/dcat#',
-      foaf: 'http://xmlns.com/foaf/0.1/',
-      xsd: 'http://www.w3.org/2001/XMLSchema#',
-      skos: 'http://www.w3.org/2004/02/skos/core#',
-      vcard: 'http://www.w3.org/2006/vcard/ns#',
-      rdf: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
-      geo: GEO_NS,
-      locn: 'http://www.w3.org/ns/locn#',
-      dcatapatdmp: 'http://dcat-ap.at/dev/dmp/'
-    }, docPrefixes)
+    const props = buildProps(formData, fields)
+    const nsMap = namespacesFor(props, rootClass, docPrefixes)
     const prefixes = [
       ...Object.entries(nsMap).map(([prefix, ns]) => `@prefix ${prefix}: <${ns}> .`),
       ''
@@ -292,8 +304,7 @@ export class RDFExporter {
     const id = identifierOf(formData)
     const subject = id && isURI(id) ? `<${id}>` : `_:dataset`
 
-    const lines = buildProps(formData, fields)
-      .map(p => `    ${p.pred} ${p.objs.map(o => ttlObject(o, 4)).join(', ')}`)
+    const lines = props.map(p => `    ${p.pred} ${p.objs.map(o => ttlObject(o, 4)).join(', ')}`)
 
     if (lines.length === 0) {
       return [...prefixes, `${subject} a ${rootClass} .`].join('\n')

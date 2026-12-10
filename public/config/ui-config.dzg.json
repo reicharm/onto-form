@@ -105,7 +105,15 @@
     "dcatap:hvdCategory": {
       "type": "multiselect",
       "label": { "de": "HVD-Kategorie", "en": "HVD Category" },
-      "hint": { "de": "Nur bei Datensätzen mit hoher Priorität (HVD) relevant — gehört laut DZG-Regeln an den Bestandteil, nicht an das Datenprodukt", "en": "Only relevant for High-Value Datasets — per DZG rules this belongs on the member dataset, not on the dataproduct" }
+      "hint": { "de": "Nur bei Datensätzen mit hoher Priorität (HVD) relevant — gehört laut DZG-Regeln an den Bestandteil, nicht an das Datenprodukt", "en": "Only relevant for High-Value Datasets — per DZG rules this belongs on the member dataset, not on the dataproduct" },
+      "options": [
+        { "value": "http://data.europa.eu/bna/c_164e0bf5", "label": { "de": "Georaum", "en": "Geospatial" } },
+        { "value": "http://data.europa.eu/bna/c_a9135398", "label": { "de": "Erdbeobachtung und Umwelt", "en": "Earth observation and environment" } },
+        { "value": "http://data.europa.eu/bna/c_dd313021", "label": { "de": "Meteorologie", "en": "Meteorological" } },
+        { "value": "http://data.europa.eu/bna/c_b6d8765e", "label": { "de": "Statistik", "en": "Statistics" } },
+        { "value": "http://data.europa.eu/bna/c_7afce8d0", "label": { "de": "Unternehmen und Eigentümerschaft", "en": "Companies and company ownership" } },
+        { "value": "http://data.europa.eu/bna/c_ac64a52d", "label": { "de": "Mobilität", "en": "Mobility" } }
+      ]
     },
     "dcatap:applicableLegislation": {
       "type": "uri",
