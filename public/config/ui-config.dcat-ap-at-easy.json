@@ -370,7 +370,7 @@
         },
         {
           "id": "foaf:mbox",
-          "type": "text",
+          "type": "email",
           "validate": "isEmail",
           "label": {
             "de": "E-Mail",
@@ -489,7 +489,7 @@
         },
         {
           "id": "vcard:hasEmail",
-          "type": "text",
+          "type": "email",
           "validate": "isEmail",
           "label": {
             "de": "E-Mail",

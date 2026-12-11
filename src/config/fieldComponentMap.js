@@ -24,6 +24,9 @@ export const fieldComponentMap = {
   select: SelectField,
   date: DateField,
   uri: URIField,
+  // mailto ist ein URI-Schema, daher rendert der email-Typ dieselbe
+  // Komponente (URIField schaltet im E-Mail-Modus den Protokoll-Select ab)
+  email: URIField,
   langstring: LangStringField,
   text: TextField,
   number: NumberField,

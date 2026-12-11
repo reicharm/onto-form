@@ -342,7 +342,7 @@
         },
         {
           "id": "vcard:hasEmail",
-          "type": "text",
+          "type": "email",
           "validate": "isEmail",
           "label": {
             "de": "E-Mail",

@@ -310,7 +310,7 @@
           ]
         },
         { "id": "vcard:fn", "type": "text", "required": true, "label": { "de": "Name", "en": "Name" } },
-        { "id": "vcard:hasEmail", "type": "text", "required": true, "validate": "isEmail", "label": { "de": "E-Mail", "en": "Email" } },
+        { "id": "vcard:hasEmail", "type": "email", "required": true, "validate": "isEmail", "label": { "de": "E-Mail", "en": "Email" } },
         { "id": "vcard:hasURL", "type": "uri", "validate": "isURI", "label": { "de": "Webseite", "en": "Website" } }
       ]
     },
@@ -322,7 +322,7 @@
       "subFields": [
         { "id": "foaf:name", "type": "text", "required": true, "label": { "de": "Name", "en": "Name" } },
         { "id": "foaf:homepage", "type": "uri", "validate": "isURI", "label": { "de": "Webseite", "en": "Website" } },
-        { "id": "foaf:mbox", "type": "text", "validate": "isEmail", "label": { "de": "E-Mail", "en": "Email" } },
+        { "id": "foaf:mbox", "type": "email", "validate": "isEmail", "label": { "de": "E-Mail", "en": "Email" } },
         {
           "id": "vcard:hasAddress",
           "type": "object",
@@ -355,7 +355,7 @@
       "subFields": [
         { "id": "foaf:name", "type": "text", "required": true, "label": { "de": "Name", "en": "Name" } },
         { "id": "foaf:homepage", "type": "uri", "validate": "isURI", "label": { "de": "Webseite", "en": "Website" } },
-        { "id": "foaf:mbox", "type": "text", "validate": "isEmail", "label": { "de": "E-Mail", "en": "Email" } }
+        { "id": "foaf:mbox", "type": "email", "validate": "isEmail", "label": { "de": "E-Mail", "en": "Email" } }
       ]
     },
     "foaf:page": {
@@ -451,7 +451,7 @@
       "hint": { "de": "Interner Kontakt für den Bearbeitungsworkflow (nicht Teil der öffentlichen Metadaten)", "en": "Internal contact for the editorial workflow (not part of the public metadata)" },
       "subFields": [
         { "id": "foaf:name", "type": "text", "required": true, "label": { "de": "Name", "en": "Name" } },
-        { "id": "foaf:mbox", "type": "text", "validate": "isEmail", "label": { "de": "E-Mail", "en": "Email" } }
+        { "id": "foaf:mbox", "type": "email", "validate": "isEmail", "label": { "de": "E-Mail", "en": "Email" } }
       ]
     },
     "dzg:working_state": {

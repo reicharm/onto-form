@@ -148,6 +148,13 @@ describe('RDFExporter', () => {
       expect(result).toContain('vcard:fn "Jane"')
     })
 
+    it('exports email sub-fields as mailto: IRIs when field type is email', () => {
+      const fields = { 'dcat:contactPoint': { type: 'object', subFields: [{ id: 'vcard:hasEmail', type: 'email' }] } }
+      const fd = { 'dcat:contactPoint': { 'vcard:hasEmail': 'jane@example.com' } }
+      const result = exporter.toTurtle(fd, { fields })
+      expect(result).toContain('vcard:hasEmail <mailto:jane@example.com>')
+    })
+
     it('emits rdf:type as "a" in sub-object blank node', () => {
       const fd = { 'dct:temporal': { 'rdf:type': 'dct:PeriodOfTime', 'dcat:startDate': '2020-01-01' } }
       const result = exporter.toTurtle(fd)

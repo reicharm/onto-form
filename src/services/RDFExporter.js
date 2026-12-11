@@ -88,6 +88,12 @@ function buildObjects(key, value, field, ctx = {}) {
   if (ctx.forceLiteral) return [literal(text)]
   const numeric = numericDatatype(field)
   if (numeric) return [literal(text, { datatype: numeric })]
+  // email fields hold the bare address (see URIField email mode) and are
+  // exported as a mailto: IRI, which SHACL requires (sh:nodeKind sh:IRI)
+  if (field?.type === 'email') {
+    const bare = text.replace(/^mailto:/i, '')
+    return bare ? [{ kind: 'iri', value: `mailto:${bare}` }] : []
+  }
   if (isURI(value)) return [{ kind: 'iri', value: text }]
   if (isDate(value)) return [literal(text, { datatype: 'xsd:date' })]
   if (isWKT(value)) return [literal(text, { datatype: GEO_WKT })]

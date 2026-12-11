@@ -4,6 +4,7 @@
     <div class="uri-row">
       <div class="uri-input" :class="{ focused }">
         <select
+          v-if="!isEmailMode"
           class="protocol-select"
           :value="protocol"
           :aria-label="lang === 'de' ? 'URI-Protokoll' : 'URI protocol'"
@@ -13,21 +14,24 @@
         >
           <option v-for="p in protocols" :key="p" :value="p">{{ p }}</option>
         </select>
-        <span class="protocol-sep" aria-hidden="true">://</span>
+        <span v-if="!isEmailMode" class="protocol-sep" aria-hidden="true">://</span>
         <input
           :id="`${field.id}-body`"
           ref="inputEl"
-          type="text"
+          :type="isEmailMode ? 'email' : 'text'"
+          :inputmode="isEmailMode ? 'email' : undefined"
           :value="body"
           :placeholder="bodyPlaceholder"
-          :aria-label="`${protocol}://${lang === 'de' ? ' Adresspfad' : ' address path'}`"
+          :aria-label="isEmailMode
+            ? (lang === 'de' ? 'E-Mail-Adresse' : 'Email address')
+            : `${protocol}://${lang === 'de' ? ' Adresspfad' : ' address path'}`"
           @input="onBodyInput($event.target.value)"
           @focus="focused = true"
           @blur="focused = false"
         />
       </div>
       <button
-        v-if="field.generate"
+        v-if="field.generate && !isEmailMode"
         type="button"
         class="btn-generate"
         :aria-label="lang === 'de' ? `Neuen ${label} generieren` : `Generate new ${label}`"
@@ -55,8 +59,14 @@ const DEFAULT_PROTOCOL = 'https'
 const focused = ref(false)
 const inputEl = ref(null)
 
+// email mode (field.type === 'email'): a single bare email input without
+// the protocol select, "://" separator or generate button — mailto is
+// itself a URI scheme, so this component doubles for the email field type.
+const isEmailMode = computed(() => props.field.type === 'email')
+
 function splitURI(value) {
   if (!value) return { protocol: DEFAULT_PROTOCOL, body: '' }
+  if (isEmailMode.value) return { protocol: DEFAULT_PROTOCOL, body: value.replace(/^mailto:/i, '') }
   const sep = value.indexOf('://')
   if (sep !== -1) {
     const p = value.slice(0, sep)
@@ -78,6 +88,7 @@ watch(() => props.modelValue, (val) => {
 
 function buildURI() {
   if (!body.value) return ''
+  if (isEmailMode.value) return body.value
   return `${protocol.value}://${body.value}`
 }
 
@@ -88,6 +99,11 @@ function onProtocolChange(p) {
 }
 
 function onBodyInput(val) {
+  if (isEmailMode.value) {
+    body.value = val.replace(/^mailto:/i, '')
+    emit('update:modelValue', buildURI())
+    return
+  }
   const sep = val.indexOf('://')
   if (sep !== -1) {
     const p = val.slice(0, sep)
@@ -117,6 +133,7 @@ const bodyPlaceholder = computed(() => {
   const ph = props.field.placeholder?.[props.lang] || props.field.placeholder?.en || ''
   const sep = ph.indexOf('://')
   if (sep !== -1) return ph.slice(sep + 3)
+  if (isEmailMode.value) return ph || 'name@example.com'
   return ph || 'example.com/path'
 })
 </script>
