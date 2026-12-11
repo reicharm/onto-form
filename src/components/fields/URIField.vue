@@ -49,7 +49,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:modelValue'])
 
-const protocols = ['https', 'http', 'mailto', 'ftp', 'urn']
+const protocols = ['https', 'http', 'ftp', 'urn']
 const DEFAULT_PROTOCOL = 'https'
 
 const focused = ref(false)
@@ -63,9 +63,6 @@ function splitURI(value) {
     return protocols.includes(p)
       ? { protocol: p, body: value.slice(sep + 3) }
       : { protocol: DEFAULT_PROTOCOL, body: value }
-  }
-  if (value.startsWith('mailto:')) {
-    return { protocol: 'mailto', body: value.slice(7) }
   }
   return { protocol: DEFAULT_PROTOCOL, body: value }
 }
@@ -81,7 +78,6 @@ watch(() => props.modelValue, (val) => {
 
 function buildURI() {
   if (!body.value) return ''
-  if (protocol.value === 'mailto') return `mailto:${body.value}`
   return `${protocol.value}://${body.value}`
 }
 
@@ -121,7 +117,7 @@ const bodyPlaceholder = computed(() => {
   const ph = props.field.placeholder?.[props.lang] || props.field.placeholder?.en || ''
   const sep = ph.indexOf('://')
   if (sep !== -1) return ph.slice(sep + 3)
-  return ph || (protocol.value === 'mailto' ? 'name@example.com' : 'example.com/path')
+  return ph || 'example.com/path'
 })
 </script>
 
