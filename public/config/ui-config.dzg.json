@@ -12,7 +12,7 @@
     {
       "id": "classification",
       "label": { "de": "Klassifizierung", "en": "Classification" },
-      "fields": ["dcat:keyword", "dcat:theme", "dcatap:hvdCategory", "dcatap:applicableLegislation", "dct:conformsTo", "stat:statUnit", "stat:population"]
+      "fields": ["dcat:keyword", "dcat:theme", "dcatap:hvdCategory", "dcatap:applicableLegislation", "dcatap:applicableLegislation#national", "dct:conformsTo", "stat:statUnit", "stat:population"]
     },
     {
       "id": "access",
@@ -118,7 +118,18 @@
     "dcatap:applicableLegislation": {
       "type": "uri",
       "multiple": true,
-      "label": { "de": "Anwendbare Rechtsvorschrift", "en": "Applicable Legislation" }
+      "valuePattern": "^https?://data\\.europa\\.eu/eli/",
+      "label": { "de": "Europäische Rechtsgrundlage", "en": "European Legal Basis" },
+      "hint": { "de": "EU-Rechtsvorschrift als ELI-Link, z. B. http://data.europa.eu/eli/reg_impl/2023/138/oj", "en": "EU legislation as ELI link, e.g. http://data.europa.eu/eli/reg_impl/2023/138/oj" },
+      "placeholder": { "de": "http://data.europa.eu/eli/...", "en": "http://data.europa.eu/eli/..." }
+    },
+    "dcatap:applicableLegislation#national": {
+      "path": "dcatap:applicableLegislation",
+      "type": "uri",
+      "multiple": true,
+      "label": { "de": "Nationale Rechtsgrundlage", "en": "National Legal Basis" },
+      "hint": { "de": "Österreichische Rechtsvorschrift, z. B. der ELI-Link aus dem RIS", "en": "Austrian legislation, e.g. the ELI link from the RIS" },
+      "placeholder": { "de": "https://www.ris.bka.gv.at/eli/...", "en": "https://www.ris.bka.gv.at/eli/..." }
     },
     "dct:conformsTo": {
       "type": "uri",

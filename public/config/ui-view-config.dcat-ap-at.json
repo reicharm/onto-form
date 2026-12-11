@@ -26,7 +26,7 @@
             {
               "id": "legal",
               "label": { "de": "Zugang & Recht", "en": "Access & Legal" },
-              "fields": ["dct:accessRights", "dct:language", "dcatap:applicableLegislation", "dcatap:hvdCategory"]
+              "fields": ["dct:accessRights", "dct:language", "dcatap:applicableLegislation", "dcatap:applicableLegislation#national", "dcatap:hvdCategory"]
             }
           ]
         },

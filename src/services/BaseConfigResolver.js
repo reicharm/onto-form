@@ -30,12 +30,28 @@ export class BaseConfigResolver {
     const mergedFields = { ...allFields }
     const uiFields = uiConfig.fields || {}
     for (const [id, uiField] of Object.entries(uiFields)) {
+      const basePath = uiField.path && (uiField.path.includes('://') ? compactIRI(uiField.path, parser.prefixes) : uiField.path)
       if (mergedFields[id]) {
         mergedFields[id] = {
           ...mergedFields[id],
           ...uiField,
           label: { ...mergedFields[id].label, ...(uiField.label || {}) },
           hint: { ...mergedFields[id].hint, ...(uiField.hint || {}) }
+        }
+      } else if (basePath && basePath !== id && allFields[basePath]) {
+        // A further field for a property that is already in the shapes (see
+        // config/fieldPaths.js): it takes the shape's definition of that
+        // property (type, cardinality, datatype, ...) and the UI config's own
+        // id, label and options. Never "required" by inheritance — a sh:minCount
+        // applies to the property as a whole, not to each of its fields.
+        const base = allFields[basePath]
+        mergedFields[id] = {
+          ...base,
+          required: false,
+          ...uiField,
+          id,
+          label: { ...base.label, ...(uiField.label || {}) },
+          hint: { ...base.hint, ...(uiField.hint || {}) }
         }
       } else {
         mergedFields[id] = { id, type: 'text', visible: true, order: 999, ...uiField }
