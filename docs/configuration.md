@@ -150,8 +150,9 @@ Jede Gruppe entspricht einem Schritt im Wizard bzw. einem Abschnitt auf der Einz
 | `errorMessages` | object | Eigene Fehlermeldungen (siehe unten) |
 | `order` | number | Reihenfolge innerhalb der Gruppe |
 | `visible` | boolean | `false` = Feld unsichtbar (aber weiterhin aktiv für Berechnung und Export) |
+| `readonly` | boolean | `true` = Feld wird angezeigt, ist aber nicht änderbar; Wert kommt aus `defaultValue`, `compute`, `generate` oder vom Host (siehe unten) |
 | `multiple` | boolean | Wiederholbares Feld (RepeatableField) |
-| `defaultValue` | any | Standardwert bei Initialisierung |
+| `defaultValue` | any | Standardwert, wenn das Feld noch keinen Wert hat (auch für versteckte Felder) |
 | `generate` | string | Name eines ID-Generators (siehe unten) |
 | `generateOptions` | object | Optionen für den Generator (z. B. `prefix`) |
 | `remember` | boolean | Frühere Eingaben als Vorschläge anbieten (siehe unten) |
@@ -297,8 +298,10 @@ Für Felder vom Typ `text` oder `uri` kann automatisch ein Identifikator erzeugt
 ```
 
 **Verhalten:**
-- Beim Öffnen eines leeren Formulars wird automatisch ein Wert erzeugt.
-- Ein ↺-Button neben dem Eingabefeld ermöglicht das manuelle Neu-Generieren.
+- Beim Öffnen eines leeren Formulars erzeugt `MetadataForm` automatisch einen Wert — auch für versteckte (`"visible": false`, `visibleIf` nicht erfüllt) und `readonly`-Felder. Ein vorhandener (z. B. importierter) Wert wird nie ersetzt.
+- Bearbeitbare Felder bekommen pro geladener Konfiguration einmal einen Wert; leert der Nutzer das Feld danach, bleibt es leer. Versteckte und `readonly`-Felder werden dagegen immer wieder befüllt, sobald sie leer sind (z. B. wenn der Host das Formular zurücksetzt).
+- Ein ↺-Button neben dem Eingabefeld ermöglicht das manuelle Neu-Generieren (nicht bei `readonly`).
+- Bei `multiple: true` wird der Wert als Array-Eintrag gespeichert.
 - `generateOptions.prefix` wird dem generierten Wert vorangestellt, um eine vollständige URI zu erzeugen.
 
 Vordefinierte Generatoren (`src/config/idGenerators.js`):
@@ -357,10 +360,36 @@ Im Unterschied zu `"visible": false` (statisch, konfigurationszeit) ist `visible
 ### Versteckte Felder: `"visible": false`
 
 Felder mit `"visible": false` erscheinen nicht im Formular, werden aber weiterhin:
-- durch `compute`-Funktionen befüllt
-- beim Export in JSON-LD/Turtle ausgegeben
+- mit `defaultValue` vorbelegt, durch `compute`-Funktionen befüllt und per `generate` mit einer ID versehen
+- beim Export in JSON-LD/Turtle/RDF-XML ausgegeben
+
+Dasselbe gilt für Felder, deren `visibleIf`-Bedingung gerade nicht erfüllt ist. Die automatischen Werte setzt `MetadataForm` selbst, unabhängig davon, ob das Feld gerendert wird — der Host muss dafür nichts tun, nur `v-model` binden.
 
 Typischer Anwendungsfall: automatisch berechnete Metadaten (z. B. Erstellungsdatum), die nicht manuell bearbeitet werden sollen.
+
+### Schreibgeschützte Felder: `"readonly": true`
+
+Ein `readonly`-Feld wird wie gewohnt angezeigt (inkl. Wert, Hinweis und Fehlermeldung), lässt sich aber nicht ändern. Typisch für Werte, die nur automatisch befüllt werden sollen und die der Nutzer sehen soll:
+
+```json
+"dct:identifier": {
+  "type": "text",
+  "readonly": true,
+  "generate": "uuid",
+  "generateOptions": { "prefix": "https://data.gv.at/dataset/" }
+},
+"dct:modified": {
+  "type": "date",
+  "readonly": true,
+  "compute": "setToday"
+}
+```
+
+- Alle Bedienelemente des Feldes sind deaktiviert — auch in wiederholbaren Feldern, Unterobjekten, Auswahllisten und Karten. Buttons (↺, Hinzufügen/Entfernen, Zeichenwerkzeuge, Vorschläge) werden ausgeblendet.
+- Eingaben aus dem Feld selbst werden ignoriert. Der Wert kommt aus `defaultValue`, `compute`, `generate`, einem Import oder dem `v-model` des Hosts.
+- Das Feld wird normal validiert und exportiert. Ein `required`-Feld, das `readonly` ist, muss also automatisch befüllt werden, sonst blockiert es den Export.
+- Der Feld-Wrapper bekommt die Klasse `field-readonly` (für eigenes Styling).
+- `readonly` funktioniert auch für Unterfelder (`subFields`) von Objektfeldern.
 
 ---
 
@@ -748,6 +777,7 @@ Die Reihenfolge der Distributionen kann per Drag-and-Drop (Griffsymbol ⠿) ange
 |---|---|---|
 | Alle Feldtypen (`text`, `select`, `langstring`, `map`, `object`, …) | ✅ | Dieselbe Komponentenauflösung wie Top-Level-Felder; `object`-Unterfelder können sich selbst rekursiv verschachteln |
 | `required` / `validate` | ✅ | Wird pro Unterfeld ausgewertet; bei `distribution-editor` pro Array-Element |
+| `readonly` | ✅ | Unterfeld wird angezeigt, ist aber nicht änderbar |
 | `visible` / `visibleIf` | ✅ | `visibleIf` wird gegen das **Unterobjekt selbst** ausgewertet (Geschwister-Unterfelder), nicht gegen die gesamten Top-Level-Formulardaten |
 | `multiple` (wiederholbar) | ✅ | Rendert über `RepeatableField`, identisch zu Top-Level-Feldern |
 | `multiline` (bei `langstring`) | ✅ | |

@@ -1,7 +1,7 @@
 <template>
   <div class="field map-field">
     <div class="map-label">{{ label }}</div>
-    <div class="map-toolbar">
+    <div v-if="!field.readonly" class="map-toolbar">
       <button
         :class="['tool-btn', { active: drawMode === 'rectangle' }]"
         @click="activateDraw('rectangle')"

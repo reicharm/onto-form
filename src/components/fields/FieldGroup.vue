@@ -1,7 +1,11 @@
 <template>
   <div class="group-fields">
     <template v-for="field in fields" :key="field.id">
-      <div :id="'field-' + field.id" class="field-wrapper" :class="[{ 'has-error': showErrors && fieldErrors[field.id]?.length }, field.cssClass]">
+      <div :id="'field-' + field.id" class="field-wrapper" :class="[{ 'has-error': showErrors && fieldErrors[field.id]?.length, 'field-readonly': field.readonly }, field.cssClass]">
+        <!-- A disabled fieldset makes every native control inside (inputs,
+             selects, buttons - also in nested and repeatable fields) read-only
+             without each field component having to know about it. -->
+        <fieldset class="field-fieldset" role="none" :disabled="!!field.readonly">
         <RepeatableField
           v-if="field.multiple && field.type !== 'multiselect' && field.type !== 'distribution-editor' && field.type !== 'object'"
           :field="field"
@@ -20,6 +24,7 @@
           :context="field.type === 'distribution-editor' ? context : undefined"
           @update:modelValue="updateField(field, $event)"
         />
+        </fieldset>
         <div v-if="field.transform && displayValue(field)" class="transform-preview">
           {{ t('field.stored-as') }}
           <code>{{ encodedPreview(field, displayValue(field)) || modelValue[field.id] }}</code>
@@ -85,6 +90,9 @@ function encodedPreview(field, currentDisplayValue) {
 }
 
 function updateField(field, value) {
+  // Read-only fields only get values from defaultValue / compute / generate
+  // (MetadataForm) or from the host's v-model, never from the field itself.
+  if (typeof field === 'object' && field.readonly) return
   const id = typeof field === 'string' ? field : field.id
   if (typeof field === 'object' && field.transform) {
     const stored = props.modelValue?.[id]
@@ -108,6 +116,20 @@ function updateField(field, value) {
 .group-fields { display: flex; flex-direction: column; gap: 1rem; }
 
 .field-wrapper { display: flex; flex-direction: column; gap: 0.2rem; }
+
+.field-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+
+/* Read-only: still clearly readable, but visibly not editable */
+.field-readonly :deep(input:disabled),
+.field-readonly :deep(textarea:disabled),
+.field-readonly :deep(select:disabled) {
+  color: var(--color-text);
+  -webkit-text-fill-color: var(--color-text);
+  background: var(--color-surface-alt);
+  cursor: default;
+  opacity: 1;
+}
+.field-readonly :deep(button:disabled) { display: none; }
 
 .field-wrapper.has-error :deep(input),
 .field-wrapper.has-error :deep(textarea),

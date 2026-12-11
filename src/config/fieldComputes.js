@@ -67,13 +67,20 @@ export function applyComputes(config, formData, lang) {
   const next = { ...formData }
 
   for (const [fieldId, field] of Object.entries(config.fields)) {
-    if (!field.compute) continue
+    if (!field?.compute) continue
     const fn = fieldComputeFns[field.compute]
     if (!fn) {
       console.warn(`[fieldComputes] Unknown compute function: "${field.compute}"`)
       continue
     }
-    const result = fn(next, lang, fieldId)
+    let result
+    try {
+      result = fn(next, lang, fieldId)
+    } catch (err) {
+      // A failing (host-registered) compute must not break the whole form.
+      console.warn(`[fieldComputes] "${field.compute}" failed for ${fieldId}:`, err)
+      continue
+    }
     if (result !== undefined && !equal(result, next[fieldId])) {
       next[fieldId] = result
       updated = true

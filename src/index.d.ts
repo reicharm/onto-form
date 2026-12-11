@@ -107,6 +107,13 @@ export interface FieldConfig {
   multiple?: boolean
   multiline?: boolean
   visible?: boolean
+  /** Shown but not editable; filled by defaultValue / compute / generate or by the host. */
+  readonly?: boolean
+  /** Initial value when the field has none (also for hidden fields). */
+  defaultValue?: unknown
+  /** Name of an ID generator (idGenerators); run by MetadataForm while the field is empty, also when hidden. */
+  generate?: string
+  generateOptions?: Record<string, unknown>
   order?: number
   options?: VocabOption[]
   optionsSource?: string
