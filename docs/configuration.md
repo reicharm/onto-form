@@ -150,6 +150,8 @@ Jede Gruppe entspricht einem Schritt im Wizard bzw. einem Abschnitt auf der Einz
 | `errorMessages` | object | Eigene Fehlermeldungen (siehe unten) |
 | `order` | number | Reihenfolge innerhalb der Gruppe |
 | `visible` | boolean | `false` = Feld unsichtbar (aber weiterhin aktiv für Berechnung und Export) |
+| `path` | string | RDF-Property des Feldes, falls sie von der Feld-ID abweicht — damit kann eine Property mehrfach im Formular stehen (siehe unten) |
+| `valuePattern` | string | Regulärer Ausdruck: Werte, die beim Import diesem Feld zugeordnet werden (nur bei mehreren Feldern mit derselben Property) |
 | `readonly` | boolean | `true` = Feld wird angezeigt, ist aber nicht änderbar; Wert kommt aus `defaultValue`, `compute`, `generate` oder vom Host (siehe unten) |
 | `multiple` | boolean | Wiederholbares Feld (RepeatableField) |
 | `defaultValue` | any | Standardwert, wenn das Feld noch keinen Wert hat (auch für versteckte Felder) |
@@ -366,6 +368,37 @@ Felder mit `"visible": false` erscheinen nicht im Formular, werden aber weiterhi
 Dasselbe gilt für Felder, deren `visibleIf`-Bedingung gerade nicht erfüllt ist. Die automatischen Werte setzt `MetadataForm` selbst, unabhängig davon, ob das Feld gerendert wird — der Host muss dafür nichts tun, nur `v-model` binden.
 
 Typischer Anwendungsfall: automatisch berechnete Metadaten (z. B. Erstellungsdatum), die nicht manuell bearbeitet werden sollen.
+
+### Eine Property mehrfach im Formular: `path`
+
+Normalerweise ist die Feld-ID die RDF-Property (`dcatap:applicableLegislation`). Ein Feld kann die Property stattdessen mit `path` angeben und eine beliebige eigene ID tragen. So erscheint dieselbe Property mehrmals im Formular, jeweils mit eigenem Label, Typ und eigenen Optionen:
+
+```json
+"groups": [
+  { "id": "legal", "fields": ["dcatap:applicableLegislation", "dcatap:applicableLegislation#national"] }
+],
+"fields": {
+  "dcatap:applicableLegislation": {
+    "type": "select",
+    "label": { "de": "Europäische Rechtsgrundlage", "en": "European Legal Basis" },
+    "options": [ { "value": "http://data.europa.eu/eli/reg_impl/2023/138/oj", "label": { "de": "HVD-Verordnung", "en": "HVD Regulation" } } ]
+  },
+  "dcatap:applicableLegislation#national": {
+    "path": "dcatap:applicableLegislation",
+    "type": "uri",
+    "multiple": true,
+    "label": { "de": "Nationale Rechtsgrundlage", "en": "National Legal Basis" }
+  }
+}
+```
+
+- **Export:** Die Werte aller Felder mit derselben Property landen unter dieser einen Property, z. B. `dcatap:applicableLegislation <EU-ELI>, <RIS-ELI>`. Steht derselbe Wert in beiden Feldern, wird er nur einmal geschrieben.
+- **Import:** Jeder Wert geht an das Feld, das ihn beansprucht. Ein Feld beansprucht einen Wert, wenn er unter seinen `options` steht oder auf sein `valuePattern` passt (regulärer Ausdruck, z. B. `"^https?://data\\.europa\\.eu/eli/"`). Alle übrigen Werte bekommt das Feld ohne `options` und `valuePattern` (das „Auffangfeld“), fehlt ein solches, das erste Feld. Es geht also kein Wert verloren.
+- **SHACL:** Das zusätzliche Feld übernimmt die Definition der Property aus der Shape (Kardinalität, Knotenart, Datentyp …), aber nie `required`. `sh:minCount`/`sh:maxCount` werden bei der Validierung über alle Felder der Property gemeinsam gezählt; Meldungen verweisen auf das Feld, dessen ID die Property ist.
+- **Feld-ID:** frei wählbar, muss in der Konfiguration eindeutig sein. Konvention: `<property>#<variante>`. Die ID ist auch der Schlüssel in `formData`, unter `formData['dcatap:applicableLegislation#national']` liegen also die nationalen Werte.
+- `visibleIf`-/`requiredIf`-Funktionen sehen `formData` mit diesen Schlüsseln, d. h. `formData['dcatap:applicableLegislation']` enthält nur die Werte des EU-Feldes.
+- In einer eigenen View-Config (`ui-view-config.*.json`) muss das zusätzliche Feld ebenfalls in einer Sektion stehen, sonst werden seine Werte in der Leseansicht nicht angezeigt.
+- Nur für Felder der obersten Ebene, nicht für `subFields`.
 
 ### Schreibgeschützte Felder: `"readonly": true`
 

@@ -1,4 +1,5 @@
 import { Parser } from 'n3'
+import { fieldIdsByPath, targetFieldId } from '../config/fieldPaths.js'
 import { fieldValidators } from '../config/fieldValidators.js'
 import { expandIRI } from './rdfUtils.js'
 import { applyEncode } from '../config/fieldTransforms.js'
@@ -387,11 +388,20 @@ export class RDFImporter {
 
   _assemble(byPred, config, rx) {
     const formData = {}
-    for (const [fieldId, field] of Object.entries(config?.fields || {})) {
-      const objs = byPred.get(rx.expandId(fieldId))
+    const fields = config?.fields || {}
+    // Several fields can share one property ("path"): each value goes to the
+    // field that claims it (see config/fieldPaths.js).
+    for (const [iri, ids] of fieldIdsByPath(fields, (p) => rx.expandId(p))) {
+      const objs = byPred.get(iri)
       if (!objs?.length) continue
-      const val = this._finalize(this._toFormValue(objs, field, rx), field)
-      if (val !== undefined) formData[fieldId] = val
+      const parts = new Map(ids.map(id => [id, []]))
+      for (const o of objs) parts.get(targetFieldId(ids, fields, o.value)).push(o)
+      for (const [fieldId, own] of parts) {
+        if (!own.length) continue
+        const field = fields[fieldId]
+        const val = this._finalize(this._toFormValue(own, field, rx), field)
+        if (val !== undefined) formData[fieldId] = val
+      }
     }
     return formData
   }

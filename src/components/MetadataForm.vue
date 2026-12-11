@@ -349,8 +349,8 @@ async function navigateToField({ fieldId, groupId }) {
     if (idx >= 0) jumpToStep(idx)
   }
   await nextTick()
-  const safeId = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(fieldId) : fieldId.replace(/[^\w-]/g, '_')
-  const el = document.getElementById(`field-${safeId}`)
+  // getElementById takes the id verbatim - no CSS escaping (dct:title has a colon)
+  const el = document.getElementById(`field-${fieldId}`)
   el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   el?.querySelector('input,textarea,select')?.focus()
 }

@@ -30,6 +30,7 @@
  */
 
 import { parseTTLToStore, compactIRI, isAbsoluteURI, isISODate } from './rdfUtils.js'
+import { valuesForPath, primaryFieldId } from '../config/fieldPaths.js'
 
 const SH   = 'http://www.w3.org/ns/shacl#'
 const RDF  = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#'
@@ -59,8 +60,11 @@ export class SHACLValidationService {
     const violations = []
 
     for (const prop of datasetShape.properties) {
-      const fieldId = compactIRI(prop.path, prefixes)
-      const value   = formData?.[fieldId]
+      const path    = compactIRI(prop.path, prefixes)
+      // All fields writing to this property count together (config/fieldPaths.js).
+      const compact = (p) => (p.includes('://') ? compactIRI(p, prefixes) : p)
+      const value   = valuesForPath(formData, config?.fields, path, compact)
+      const fieldId = primaryFieldId(config?.fields, path, compact)
       const label   = config?.fields?.[fieldId]?.label || { en: fieldId, de: fieldId }
       const groupId = findGroupId(fieldId, config)
 
