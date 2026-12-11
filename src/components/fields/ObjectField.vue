@@ -2,7 +2,7 @@
   <div class="field object-field">
     <!-- Suggestion picker (shown when field.remember is true and suggestions exist) -->
     <FieldSuggestions
-      v-if="field.remember"
+      v-if="field.remember && !field.readonly"
       :field="field"
       :lang="lang"
       @select="applySuggestion"

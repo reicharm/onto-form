@@ -74,6 +74,7 @@
         "dcatap:availability",
         "dcat:landingPage",
         "dcatap:applicableLegislation",
+        "dcatap:applicableLegislation#national",
         "dcatap:hvdCategory"
       ]
     },
@@ -595,11 +596,29 @@
       "order": 17,
       "visible": true
     },
+    "dcatap:applicableLegislation#national": {
+      "path": "dcatap:applicableLegislation",
+      "type": "uri",
+      "multiple": true,
+      "label": {
+        "de": "Nationale Rechtsgrundlage",
+        "en": "National Legal Basis"
+      },
+      "hint": {
+        "de": "Österreichische Rechtsvorschrift, z. B. der ELI-Link aus dem RIS",
+        "en": "Austrian legislation, e.g. the ELI link from the RIS"
+      },
+      "placeholder": {
+        "de": "https://www.ris.bka.gv.at/eli/...",
+        "en": "https://www.ris.bka.gv.at/eli/..."
+      },
+      "order": 18
+    },
     "dcatap:applicableLegislation": {
       "type": "select",
       "label": {
-        "de": "Rechtsgrundlage",
-        "en": "Applicable Legislation"
+        "de": "Europäische Rechtsgrundlage",
+        "en": "European Legal Basis"
       },
       "hint": {
         "de": "Rechtsvorschrift, die die Veröffentlichung vorschreibt (HVD-Verordnung aktiviert die HVD-Kategorie)",

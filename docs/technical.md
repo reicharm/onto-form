@@ -95,7 +95,7 @@ Methoden:
 
 - `toggleDistributionMode()` – wechselt `distributionMode` zwischen `"inline"` und `"modal"` und schreibt den neuen Wert in `formConfig.fields['dcat:distribution'].distributionMode`
 
-Beim Standardwechsel wird `FormConfigResolver.resolve(standard)` aufgerufen, danach `buildDefaultFormData` und `applyComputes`. Compute-Funktionen laufen außerdem bei jeder Änderung von `formData` (Watcher).
+Beim Standardwechsel wird `FormConfigResolver.resolve(standard)` aufgerufen, danach `buildDefaultFormData`. `defaultValue`, `compute` und `generate` setzt `MetadataForm` selbst (`src/config/fieldAutoFill.js`, Watcher auf Config, `modelValue` und Sprache) — für alle Felder der Konfiguration, auch versteckte und `readonly`-Felder.
 
 `buildDefaultFormData` initialisiert **alle** Feldtypen auf leere Werte (inkl. `date`, `text`, `uri`, `select`).
 

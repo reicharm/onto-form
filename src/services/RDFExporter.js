@@ -3,6 +3,7 @@ import { expandXsdDatatype } from './numericDatatypes.js'
 import { WELL_KNOWN_PREFIXES, CORE_PREFIXES } from './namespaces.js'
 import { propsForNode } from './ShapeConstraints.js'
 import { compactIRI } from './rdfUtils.js'
+import { fieldPath } from '../config/fieldPaths.js'
 
 // JSON-LD term definitions (value coercion). The prefix definitions are added
 // per export, see namespacesFor().
@@ -269,16 +270,30 @@ function buildProps(formData, fields, known, rootClass, constraints) {
     ? { constraints, props: propsForNode(constraints, { classes: [compactClass(rootClass)] }) }
     : undefined
   const props = []
+  const byPred = new Map()
   const seen = new Set()
   for (const [rawKey, value] of Object.entries(formData || {})) {
     if (rawKey === '@id') continue
-    const key = normalizePredicate(rawKey, known)
+    const field = fields?.[rawKey]
+    // Several fields can write to one property ("path", see config/fieldPaths.js).
+    const key = normalizePredicate(fieldPath(rawKey, field), known)
     if (!key) continue
     // dct:identifier doubles as the subject IRI / rdf:about / @id, but DCAT-AP
     // also wants it as its own literal — always a literal, never a resource
     // reference, even when its value looks like a URI.
-    const objs = buildObjects(key, value, fields?.[rawKey] ?? fields?.[key], { forceLiteral: key === 'dct:identifier', seen, known, shape })
-    if (objs.length) props.push({ pred: key, objs })
+    const objs = buildObjects(key, value, field ?? fields?.[key], { forceLiteral: key === 'dct:identifier', seen, known, shape })
+    if (!objs.length) continue
+    if (byPred.has(key)) {
+      const prev = byPred.get(key)
+      for (const o of objs) {
+        // the same value entered in two fields is written once
+        if (!prev.objs.some(p => p.kind === o.kind && p.kind !== 'bnode' && p.value === o.value && p.lang === o.lang && p.datatype === o.datatype)) prev.objs.push(o)
+      }
+    } else {
+      const entry = { pred: key, objs }
+      byPred.set(key, entry)
+      props.push(entry)
+    }
   }
   return props
 }

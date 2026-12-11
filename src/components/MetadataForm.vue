@@ -236,6 +236,7 @@ function fieldComponent(field) {
 import { validateForm, hasValue, isFilled } from '../composables/useValidation.js'
 import { applyEncode } from '../config/fieldTransforms.js'
 import { evaluateVisibleIf } from '../config/fieldVisibility.js'
+import { applyAutoValues, fieldsNeedingId, runGenerator, withGeneratedValue } from '../config/fieldAutoFill.js'
 import { suggestionsStore } from '../services/SuggestionsStore.js'
 import { safeHref } from '../utils/safeUrl.js'
 import { SHACLValidationService } from '../services/SHACLValidationService.js'
@@ -348,8 +349,8 @@ async function navigateToField({ fieldId, groupId }) {
     if (idx >= 0) jumpToStep(idx)
   }
   await nextTick()
-  const safeId = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(fieldId) : fieldId.replace(/[^\w-]/g, '_')
-  const el = document.getElementById(`field-${safeId}`)
+  // getElementById takes the id verbatim - no CSS escaping (dct:title has a colon)
+  const el = document.getElementById(`field-${fieldId}`)
   el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   el?.querySelector('input,textarea,select')?.focus()
 }
@@ -365,6 +366,53 @@ function handleExport({ draft = false } = {}) {
   }
   emit('export', { draft })
 }
+
+// ── Automatic values ──────────────────────────────────────────────────────
+// defaultValue, compute and generate are applied here, for every field of the
+// config — not by the field components — so hidden fields ("visible": false),
+// fields whose visibleIf is currently false and read-only fields are filled
+// exactly like visible ones. See config/fieldAutoFill.js.
+let autoConfig = null
+const generatedOnce = new Set()
+const pendingIds = new Set()
+
+function autoFill() {
+  const config = props.config
+  if (!config?.fields) return
+  if (config !== autoConfig) {
+    autoConfig = config
+    generatedOnce.clear()
+  }
+  const current = props.modelValue || {}
+  let next = applyAutoValues(config, current, props.lang)
+
+  for (const field of fieldsNeedingId(config, next)) {
+    // A field the user can edit gets an ID once per config; after that,
+    // clearing it is the user's choice. Fields the user cannot edit
+    // (hidden or read-only) are refilled whenever they are empty.
+    const userEditable = field.visible !== false && !field.readonly
+    if ((userEditable && generatedOnce.has(field.id)) || pendingIds.has(field.id)) continue
+    generatedOnce.add(field.id)
+    const value = runGenerator(field)
+    if (value && typeof value.then === 'function') {
+      pendingIds.add(field.id)
+      value.then(v => {
+        const latest = props.modelValue || {}
+        if (v != null && props.config === config && !hasValue(latest[field.id], field)) {
+          emit('update:modelValue', { ...latest, [field.id]: withGeneratedValue(field, latest[field.id], v) })
+        }
+      }, err => console.warn(`[idGenerators] "${field.generate}" failed:`, err))
+        .finally(() => pendingIds.delete(field.id))
+    } else if (value != null) {
+      if (next === current) next = { ...current }
+      next[field.id] = withGeneratedValue(field, next[field.id], value)
+    }
+  }
+
+  if (next !== current) emit('update:modelValue', next)
+}
+
+watch([() => props.config, () => props.modelValue, () => props.lang], autoFill, { deep: true, immediate: true })
 
 // Wizard state
 const currentStep = ref(0)

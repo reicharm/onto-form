@@ -34,6 +34,8 @@ const POLYGON = 'POLYGON((14.1 46.4, 17.2 46.4, 17.2 49, 14.1 49, 14.1 46.4))'
 
 // A plausible, valid value for a field, in the form the form stores it —
 // for every field type the library produces, recursing into sub-fields.
+const PATTERN_SAMPLES = ['http://data.europa.eu/eli/reg_impl/2023/138/oj', 'https://www.ris.bka.gv.at/eli/bgbl/i/2000/163', 'https://example.org/sample']
+
 export function sampleValue(field) {
   const wrap = (v) => (field.multiple ? [v] : v)
   switch (field.type) {
@@ -58,6 +60,13 @@ export function sampleValue(field) {
       return wrap(POLYGON)
     case 'uri': {
       if (field.validate === 'isEmail') return wrap('info@example.org')
+      // A field that only claims some values of its property (valuePattern,
+      // see config/fieldPaths.js) needs a value that matches.
+      if (field.valuePattern) {
+        const match = PATTERN_SAMPLES.find(v => new RegExp(field.valuePattern).test(v))
+        if (!match) throw new Error(`No sample value matches valuePattern ${field.valuePattern} - add one to PATTERN_SAMPLES`)
+        return wrap(match)
+      }
       const prefix = field.transform === 'uriSuffix' ? field.transformOptions?.prefix || 'https://example.org/' : 'https://example.org/'
       return wrap(`${prefix}sample`)
     }
