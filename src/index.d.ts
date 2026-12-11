@@ -14,8 +14,8 @@ export interface LangStringItem {
   lang: LangCode
 }
 
-/** Supported DCAT standards */
-export type Standard = 'dcat-ap-at' | 'geodcat' | 'dcat-ap-3' | string
+/** DCAT standard ID — the built-in IDs are the ids in BUILTIN_STANDARDS. */
+export type Standard = 'dcat-ap-at' | 'dcat-ap-at-easy' | 'dzg' | string
 
 // ── Form data types ────────────────────────────────────────────────────────────
 
@@ -134,17 +134,59 @@ export interface FieldGroup {
 export interface FormConfig {
   standard: Standard
   version?: string
+  /** The SHACL file the fields were resolved from — differs from standard
+   *  when a profile reuses another profile's shapes. */
+  shaclSource?: string
+  rootClass?: string
+  /** @prefix declarations of the loaded SHACL document (prefix → namespace).
+   *  RDFImporter/RDFExporter use it so the profile's compact IRIs
+   *  (e.g. dzg:, dcatat:) resolve. */
+  prefixes?: Record<string, string>
   groups: FieldGroup[]
   fields: Record<string, FieldConfig>
   vocabWarnings: Array<{ field: string; message: string }>
   showProgress?: boolean
-  rootClass?: string
 }
 
-/** Label override map for MetadataForm */
+/** Label override map for MetadataForm (keys: validate, validateAriaLabel,
+ *  export, exportDraft) */
 export type LabelOverrides = Partial<
-  Record<'validate' | 'validateAriaLabel' | 'export' | string, string | LangMap>
+  Record<'validate' | 'validateAriaLabel' | 'export' | 'exportDraft' | string, string | LangMap>
 >
+
+// ── View config types (OntoViewer) ────────────────────────────────────────────
+
+/** A tab of a "tabs" section in the view config */
+export interface ViewTab {
+  id?: string
+  label?: LangMap
+  fields?: string[]
+  sections?: ViewSection[]
+  [key: string]: unknown
+}
+
+/** A section of the view config — either a flat "section" or a "tabs"
+ *  container with nested sections. */
+export interface ViewSection {
+  id?: string
+  type?: 'section' | 'tabs' | string
+  label?: LangMap
+  fields?: string[]
+  tabs?: ViewTab[]
+  sections?: ViewSection[]
+  [key: string]: unknown
+}
+
+/** Resolved view configuration returned by ViewConfigResolver (OntoViewer) */
+export interface ViewConfig {
+  standard: Standard
+  version?: string
+  rootClass?: string
+  sections: ViewSection[]
+  fields: Record<string, FieldConfig>
+  vocabWarnings: Array<{ field: string; message: string }>
+  prefixes?: Record<string, string>
+}
 
 // ── SHACL validation types ─────────────────────────────────────────────────────
 
@@ -158,6 +200,8 @@ export interface Violation {
   severity: ViolationSeverity
   messageDe: string
   messageEn: string
+  /** IRI of the sh:Property node the constraint was taken from. */
+  shapeRef?: string
 }
 
 export interface ValidationResult {
@@ -196,8 +240,20 @@ export interface ConfigureOptions {
 
 // ── Services ───────────────────────────────────────────────────────────────────
 
+/** Optional arguments for the config resolvers */
+export interface ResolveOptions {
+  /** Translation overrides keyed by language code, each a flat map like
+   *  { 'field.dct:title.label': 'Titel', 'group.basic.label': '…' }.
+   *  Standard-scoped keys ('dcat-ap-at.field.…') override generic ones. */
+  translations?: Record<LangCode, Record<string, string>>
+}
+
 export declare class FormConfigResolver {
-  resolve(standard: Standard): Promise<FormConfig>
+  resolve(standard: Standard, options?: ResolveOptions): Promise<FormConfig>
+}
+
+export declare class ViewConfigResolver {
+  resolve(standard: Standard, options?: ResolveOptions): Promise<ViewConfig>
 }
 
 export declare class VocabularyLoader {
@@ -210,10 +266,20 @@ export declare class RDFImporter {
   fromTurtle(text: string, config?: FormConfig | null): Promise<FormData>
 }
 
+// All three serializers accept the second argument in two shapes (the
+// positional arguments after a resolved config are ignored at runtime):
+//   1. the resolved form config — rootClass, prefixes and field metadata
+//      (numeric datatypes) are taken from it:
+//        exporter.toTurtle(formData, formConfig)
+//   2. the positional form:
+//        exporter.toTurtle(formData, standard, rootClass, prefixes, fields)
 export declare class RDFExporter {
-  toJSONLD(formData: FormData, standard?: Standard): string
-  toTurtle(formData: FormData, standard?: Standard): string
-  toRDFXML(formData: FormData, standard?: Standard): string
+  toJSONLD(formData: FormData, config?: FormConfig): string
+  toJSONLD(formData: FormData, standard?: Standard, rootClass?: string, prefixes?: Record<string, string>, fields?: Record<string, FieldConfig>): string
+  toTurtle(formData: FormData, config?: FormConfig): string
+  toTurtle(formData: FormData, standard?: Standard, rootClass?: string, prefixes?: Record<string, string>, fields?: Record<string, FieldConfig>): string
+  toRDFXML(formData: FormData, config?: FormConfig): string
+  toRDFXML(formData: FormData, standard?: Standard, rootClass?: string, prefixes?: Record<string, string>, fields?: Record<string, FieldConfig>): string
 }
 
 export declare class SHACLValidationService {
@@ -280,6 +346,14 @@ export declare function applyGenerates(
   formData: FormData
 ): Promise<FormData>
 
+/** Run a named ID generator (the "generate" option of a field) with its
+ *  "generateOptions" and return the generated value. Resolves to null when
+ *  the generator name is unknown. */
+export declare function generateId(
+  name: string,
+  opts?: Record<string, unknown>
+): Promise<string | null>
+
 // ── Built-in standards ────────────────────────────────────────────────────────
 
 export declare const BUILTIN_STANDARDS: StandardDescriptor[]
@@ -299,6 +373,22 @@ export declare const MetadataViewer: DefineComponent<
   }
 >
 
+/** Read-only dataset viewer — resolves its own view config from the standard
+ *  (or accepts a pre-resolved one) and loads data directly or from a dataUrl. */
+export declare const OntoViewer: DefineComponent<
+  {
+    standard?: string
+    config?: ViewConfig | null
+    data?: FormData | null
+    dataUrl?: string | null
+    /** 'jsonld' | 'turtle' | 'rdfxml' | 'json' — detected from the
+     *  Content-Type header when omitted. */
+    dataFormat?: string
+    lang?: string
+    labels?: Record<string, string | LangMap>
+  }
+>
+
 /** Main metadata editor component */
 export declare const MetadataForm: DefineComponent<
   {
@@ -307,6 +397,9 @@ export declare const MetadataForm: DefineComponent<
     modelValue?: FormData
     wizard?: boolean
     labels?: LabelOverrides
+    /** Adds a second submit button ("Save as draft") next to the export
+     *  button; the `export` event carries which one was used. */
+    draftAction?: boolean
     /** Opaque embedding-app context, forwarded to distribution-editor fields'
      * file-upload handler - see FileUploadConfig/FileUploader.setUploadHandler. */
     context?: FormContext | null
@@ -319,7 +412,7 @@ export declare const MetadataForm: DefineComponent<
   {},
   {
     'update:modelValue': (value: FormData) => void
-    export: () => void
+    export: (payload: { draft: boolean }) => void
   }
 >
 
@@ -346,6 +439,9 @@ export declare const ExportPanel: DefineComponent<
   {
     formData?: FormData
     standard?: string
+    rootClass?: string
+    prefixes?: Record<string, string>
+    fields?: Record<string, FieldConfig>
     lang?: string
     preview?: boolean
   },
@@ -383,6 +479,7 @@ export declare const StandardSelector: DefineComponent<
   {
     standards?: StandardDescriptor[]
     modelValue?: string
+    label?: string
   },
   {},
   {},
@@ -398,11 +495,11 @@ export declare const StandardSelector: DefineComponent<
 /** Distribution editor dialog */
 export declare const DistributionModal: DefineComponent<
   {
+    /** The distribution-editor field the dialog edits (provides subFields). */
+    field: FieldConfig
     modelValue?: DistributionData
     lang?: string
     show?: boolean
-    formatOptions?: VocabOption[]
-    availabilityOptions?: VocabOption[]
     uploadConfig?: FileUploadConfig | null
     context?: FormContext | null
   },
