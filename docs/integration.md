@@ -131,6 +131,8 @@ Die Funktionen unter `extend` sind registriert, sobald `configure()` zurückkehr
 
 Details zu `extend` siehe [extending.md](./extending.md).
 
+**Auto-Fill (Compute/Generate):** `MetadataForm.handleExport()` wendet vor dem `export`-Event `applyComputes(config, modelValue, lang)` an — asynchron, für **alle** Felder, auch versteckte (`"visible": false`), da `visible` nur das Rendering beeinflusst, nie die Daten. Hat sich etwas geändert, emittiert `MetadataForm` vorher `update:modelValue`, sodass die Host-App das `export`-Event immer mit dem vollständigen Datenstand erhält. Für eigene Datenflüsse (ohne den `MetadataForm`-Export-Button) können Host-Apps `applyComputes(config, formData, lang)` direkt importieren und vor der Serialisierung selbst aufrufen.
+
 ---
 
 ## 4. Asset-Struktur

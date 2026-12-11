@@ -35,10 +35,13 @@ export { BUILTIN_STANDARDS }          from './config/builtinStandards.js'
 
 // ── Extension points ──────────────────────────────────────────────────────────
 // Use these for fine-grained registration, or pass all at once via configure({ extend }).
+// applyComputes/applyGenerates are the data-level auto-fill functions MetadataForm
+// runs internally; export them for host apps with their own data flow.
 export { registerValidator }  from './config/fieldValidators.js'
-export { registerCompute }    from './config/fieldComputes.js'
-export { registerTransform }  from './config/fieldTransforms.js'
-export { registerVisibility } from './config/fieldVisibility.js'
+export { registerCompute, applyComputes }  from './config/fieldComputes.js'
+export { registerTransform }                 from './config/fieldTransforms.js'
+export { registerVisibility }                from './config/fieldVisibility.js'
+export { generateId, applyGenerates }        from './config/idGenerators.js'
 
 // ── OntoViewer ────────────────────────────────────────────────────────────────
 export { default as OntoViewer } from './components/viewer/OntoViewer.vue'

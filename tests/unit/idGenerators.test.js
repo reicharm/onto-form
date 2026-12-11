@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { idGenerators, generateId } from '../../src/config/idGenerators.js'
+import { idGenerators, generateId, applyGenerates } from '../../src/config/idGenerators.js'
 
 describe('idGenerators.uuid', () => {
   it('returns a valid UUID string', () => {
@@ -68,5 +68,82 @@ describe('generateId', () => {
   it('returns null and warns for an unknown generator', async () => {
     const id = await generateId('nonexistent')
     expect(id).toBeNull()
+  })
+})
+
+describe('applyGenerates', () => {
+  const field = (extra = {}) => ({
+    id: 'dct:identifier',
+    generate: 'uuid',
+    generateOptions: { prefix: 'https://data.gv.at/dataset/' },
+    ...extra
+  })
+
+  it('fills an empty generate field', async () => {
+    const config = { fields: { 'dct:identifier': field() } }
+    const result = await applyGenerates(config, { 'dct:identifier': '' })
+    expect(result['dct:identifier']).toMatch(/^https:\/\/data\.gv\.at\/dataset\/[0-9a-f-]{36}$/)
+  })
+
+  it('fills hidden (visible: false) fields too', async () => {
+    const config = { fields: { 'dct:identifier': field({ visible: false }) } }
+    const result = await applyGenerates(config, { 'dct:identifier': '' })
+    expect(result['dct:identifier']).toMatch(/^https:\/\/data\.gv\.at\/dataset\/[0-9a-f-]{36}$/)
+  })
+
+  it('adds the value when the field is missing from the data', async () => {
+    const config = { fields: { 'dct:identifier': field() } }
+    const result = await applyGenerates(config, { 'dct:title': 'x' })
+    expect(result['dct:identifier']).toMatch(/^https:\/\/data\.gv\.at\/dataset\//)
+    expect(result['dct:title']).toBe('x')
+  })
+
+  it('preserves existing values (no overwrite)', async () => {
+    const config = { fields: { 'dct:identifier': field() } }
+    const fd = { 'dct:identifier': 'https://example.org/my-dataset' }
+    const result = await applyGenerates(config, fd)
+    expect(result).toBe(fd)
+    expect(result['dct:identifier']).toBe('https://example.org/my-dataset')
+  })
+
+  it('returns the same formData reference when nothing was filled', async () => {
+    const config = { fields: { 'dct:identifier': field() } }
+    const fd = { 'dct:identifier': 'https://example.org/x' }
+    const result = await applyGenerates(config, fd)
+    expect(result).toBe(fd)
+  })
+
+  it('skips fields without a generate key', async () => {
+    const config = { fields: { 'dct:title': { id: 'dct:title', type: 'text' } } }
+    const fd = { 'dct:title': '' }
+    const result = await applyGenerates(config, fd)
+    expect(result).toBe(fd)
+  })
+
+  it('warns and continues on unknown generators', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const config = { fields: { 'dct:identifier': field({ generate: 'nonexistent' }) } }
+    const result = await applyGenerates(config, { 'dct:identifier': '' })
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('nonexistent'))
+    expect(result).toEqual({ 'dct:identifier': '' })
+    warn.mockRestore()
+  })
+
+  it('handles missing config or fields map', async () => {
+    const fd = { 'dct:identifier': '' }
+    expect(await applyGenerates({}, fd)).toBe(fd)
+    expect(await applyGenerates(null, fd)).toBe(fd)
+  })
+
+  it('generates independent values for multiple empty generate fields', async () => {
+    const config = {
+      fields: {
+        'dct:identifier': field(),
+        'other:id': { id: 'other:id', generate: 'nanoid' }
+      }
+    }
+    const result = await applyGenerates(config, { 'dct:identifier': '', 'other:id': '' })
+    expect(result['dct:identifier']).toMatch(/^https:\/\/data\.gv\.at\/dataset\//)
+    expect(result['other:id']).toHaveLength(21)
   })
 })

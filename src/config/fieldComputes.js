@@ -14,6 +14,8 @@
  * configure({ extend: { computes: { … } } }).
  */
 
+import { applyGenerates } from './idGenerators.js'
+
 export const fieldComputeFns = {
 
   // Sets the field to today's date whenever a title is present.
@@ -56,11 +58,22 @@ function equal(a, b) {
 }
 
 /**
- * Run compute functions declared in the config against current form data.
- * Each field with a "compute" key referencing a fieldComputeFns entry is evaluated.
- * Only updates a field when the result actually differs — prevents recursive watchers.
+ * Run the compute functions declared in the config against current form data,
+ * then generate values for all "generate" fields.
+ *
+ * This is the single "fill the data" entry point. It covers every field in the
+ * config — visible or hidden ("visible": false) — because visibility only affects
+ * rendering, never the data. Runs compute first (synchronous), then generate
+ * (generators may be async), so it returns a Promise.
+ *
+ * Only updates a field when its value actually differs, and returns the original
+ * formData reference when nothing changed — this prevents recursive watchers.
  */
-export function applyComputes(config, formData, lang) {
+export async function applyComputes(config, formData, lang) {
+  return applyGenerates(config, runComputes(config, formData, lang))
+}
+
+function runComputes(config, formData, lang) {
   if (!config?.fields) return formData
 
   let updated = false
