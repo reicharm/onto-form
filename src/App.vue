@@ -121,7 +121,6 @@ import OntoViewer from './components/viewer/OntoViewer.vue'
 import ExportPanel from './components/ExportPanel.vue'
 import ImportPanel from './components/ImportPanel.vue'
 import { FormConfigResolver } from './services/FormConfigResolver.js'
-import { applyComputes } from './config/fieldComputes.js'
 import { applyEncode } from './config/fieldTransforms.js'
 import { useTranslations } from './composables/useTranslations.js'
 import { useTranslationProvider } from './composables/useTranslationProvider.js'
@@ -259,12 +258,6 @@ async function loadFormConfig(standard, { preserveData = false } = {}) {
 function toggleDistributionMode() {
   distributionMode.value = distributionMode.value === 'modal' ? 'inline' : 'modal'
 }
-
-// Run compute functions declared in the config whenever formData or lang changes
-watch([formData, lang], ([data, l]) => {
-  const next = applyComputes(formConfig.value, data, l)
-  if (next !== data) formData.value = next
-}, { deep: true })
 
 function applyImportTransforms(data, config) {
   if (!config?.fields) return data

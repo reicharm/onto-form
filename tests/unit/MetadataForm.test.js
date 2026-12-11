@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { mount, flushPromises } from '@vue/test-utils'
 import MetadataForm from '../../src/components/MetadataForm.vue'
 
 function makeConfig() {
@@ -122,6 +122,119 @@ describe('MetadataForm draftAction', () => {
   it('emits export with draft: false when there is no draft button', async () => {
     const w = makeWrapper(valid)
     await w.find('.btn-export').trigger('click')
+    expect(w.emitted('export')).toEqual([[{ draft: false }]])
+  })
+})
+
+describe('MetadataForm auto-fill at export (compute + generate)', () => {
+  function makeConfigWithGenerate(visible) {
+    return {
+      standard: 'dcat-ap-at',
+      wizard: false,
+      groups: [
+        { id: 'main', label: { de: 'Allgemein', en: 'General' }, fields: ['dct:identifier'] }
+      ],
+      fields: {
+        'dct:identifier': {
+          id: 'dct:identifier',
+          type: 'text',
+          label: { de: 'Datensatz-ID', en: 'Dataset ID' },
+          visible,
+          order: 1,
+          generate: 'uuid',
+          generateOptions: { prefix: 'https://data.gv.at/dataset/' }
+        }
+      }
+    }
+  }
+
+  function makeConfigWithCompute(visible) {
+    return {
+      standard: 'dcat-ap-at',
+      wizard: false,
+      groups: [
+        { id: 'main', label: { de: 'Allgemein', en: 'General' }, fields: ['dct:language'] }
+      ],
+      fields: {
+        'dct:language': {
+          id: 'dct:language',
+          type: 'text',
+          label: { de: 'Sprache', en: 'Language' },
+          visible,
+          order: 1,
+          compute: 'setLanguageFromUI'
+        }
+      }
+    }
+  }
+
+  const DEU = 'http://publications.europa.eu/resource/authority/language/DEU'
+
+  it('fills a hidden (visible: false) generate field before the export event', async () => {
+    const w = mount(MetadataForm, {
+      props: {
+        config: makeConfigWithGenerate(false),
+        lang: 'de',
+        wizard: false,
+        modelValue: { 'dct:identifier': '' }
+      }
+    })
+    await w.find('.btn-export').trigger('click')
+    await flushPromises()
+    const updates = w.emitted('update:modelValue')
+    expect(updates).toBeTruthy()
+    const last = updates[updates.length - 1][0]
+    expect(last['dct:identifier']).toMatch(/^https:\/\/data\.gv\.at\/dataset\/[0-9a-f-]{36}$/)
+    expect(w.emitted('export')).toEqual([[{ draft: false }]])
+  })
+
+  it('fills a hidden (visible: false) compute field before the export event', async () => {
+    const w = mount(MetadataForm, {
+      props: {
+        config: makeConfigWithCompute(false),
+        lang: 'de',
+        wizard: false,
+        modelValue: { 'dct:language': '' }
+      }
+    })
+    await w.find('.btn-export').trigger('click')
+    await flushPromises()
+    const updates = w.emitted('update:modelValue')
+    expect(updates).toBeTruthy()
+    const last = updates[updates.length - 1][0]
+    expect(last['dct:language']).toBe(DEU)
+    expect(w.emitted('export')).toEqual([[{ draft: false }]])
+  })
+
+  it('does not overwrite existing values (but still exports)', async () => {
+    const w = mount(MetadataForm, {
+      props: {
+        config: makeConfigWithCompute(false),
+        lang: 'de',
+        wizard: false,
+        modelValue: { 'dct:language': 'http://example.org/x' }
+      }
+    })
+    await w.find('.btn-export').trigger('click')
+    await flushPromises()
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+    expect(w.emitted('export')).toEqual([[{ draft: false }]])
+  })
+
+  it('does not emit a second export event for a click during preparation', async () => {
+    const w = mount(MetadataForm, {
+      props: {
+        config: makeConfigWithGenerate(false),
+        lang: 'de',
+        wizard: false,
+        modelValue: { 'dct:identifier': '' }
+      }
+    })
+    const btn = w.find('.btn-export')
+    const first = btn.trigger('click')
+    btn.trigger('click') // second click while the first is still preparing
+    await first
+    await flushPromises()
     expect(w.emitted('export')).toEqual([[{ draft: false }]])
   })
 })

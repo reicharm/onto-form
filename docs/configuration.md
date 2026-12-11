@@ -297,8 +297,8 @@ Für Felder vom Typ `text` oder `uri` kann automatisch ein Identifikator erzeugt
 ```
 
 **Verhalten:**
-- Beim Öffnen eines leeren Formulars wird automatisch ein Wert erzeugt.
-- Ein ↺-Button neben dem Eingabefeld ermöglicht das manuelle Neu-Generieren.
+- Sichtbare Felder werden beim Öffnen eines leeren Formulars automatisch befüllt (die Feld-Komponente generiert beim Mount); ein ↺-Button neben dem Eingabefeld ermöglicht das manuelle Neu-Generieren.
+- Alle Felder — auch versteckte (`"visible": false`), die nie gerendert werden — sind spätestens beim Export befüllt: `MetadataForm.handleExport()` ruft `applyComputes` (Compute + Generate) vor dem `export`-Event auf.
 - `generateOptions.prefix` wird dem generierten Wert vorangestellt, um eine vollständige URI zu erzeugen.
 
 Vordefinierte Generatoren (`src/config/idGenerators.js`):
@@ -358,6 +358,8 @@ Im Unterschied zu `"visible": false` (statisch, konfigurationszeit) ist `visible
 
 Felder mit `"visible": false` erscheinen nicht im Formular, werden aber weiterhin:
 - durch `compute`-Funktionen befüllt
+- durch `generate`-Funktionen (ID-Generatoren) automatisch befüllt
+- spätestens beim Export gefüllt: `MetadataForm.handleExport()` ruft `applyComputes` (Compute + Generate, für alle Felder unabhängig von `visible`) vor dem `export`-Event auf
 - beim Export in JSON-LD/Turtle ausgegeben
 
 Typischer Anwendungsfall: automatisch berechnete Metadaten (z. B. Erstellungsdatum), die nicht manuell bearbeitet werden sollen.

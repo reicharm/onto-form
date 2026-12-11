@@ -79,36 +79,36 @@ describe('fieldComputeFns', () => {
 })
 
 describe('applyComputes', () => {
-  it('returns formData unchanged if config has no fields', () => {
+  it('returns formData unchanged if config has no fields', async () => {
     const fd = { 'dct:title': { de: 'test' } }
-    expect(applyComputes({}, fd, 'de')).toBe(fd)
-    expect(applyComputes(null, fd, 'de')).toBe(fd)
+    expect(await applyComputes({}, fd, 'de')).toBe(fd)
+    expect(await applyComputes(null, fd, 'de')).toBe(fd)
   })
 
-  it('applies compute function and returns new object when value changed', () => {
+  it('applies compute function and returns new object when value changed', async () => {
     const config = {
       fields: {
         'dct:modified': { compute: 'setTodayIfTitle' }
       }
     }
     const fd = { 'dct:title': { de: 'Test' } }
-    const result = applyComputes(config, fd, 'de')
+    const result = await applyComputes(config, fd, 'de')
     expect(result).not.toBe(fd)
     expect(result['dct:modified']).toBe(TODAY)
   })
 
-  it('returns same formData reference when no changes needed', () => {
+  it('returns same formData reference when no changes needed', async () => {
     const config = {
       fields: {
         'dct:modified': { compute: 'setTodayIfTitle' }
       }
     }
     const fd = { 'dct:title': { de: '' } }
-    const result = applyComputes(config, fd, 'de')
+    const result = await applyComputes(config, fd, 'de')
     expect(result).toBe(fd)
   })
 
-  it('warns and skips unknown compute functions', () => {
+  it('warns and skips unknown compute functions', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const config = {
       fields: {
@@ -116,19 +116,45 @@ describe('applyComputes', () => {
       }
     }
     const fd = {}
-    applyComputes(config, fd, 'de')
+    await applyComputes(config, fd, 'de')
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('nonExistentFn'))
     warn.mockRestore()
   })
 
-  it('skips fields without compute key', () => {
+  it('skips fields without compute key', async () => {
     const config = {
       fields: {
         'dct:title': { type: 'langstring', required: true }
       }
     }
     const fd = { 'dct:title': { de: 'original' } }
-    const result = applyComputes(config, fd, 'de')
+    const result = await applyComputes(config, fd, 'de')
     expect(result).toBe(fd)
+  })
+
+  it('fills empty generate fields in the same call (compute + generate)', async () => {
+    const config = {
+      fields: {
+        'dct:identifier': { generate: 'uuid', generateOptions: { prefix: 'https://data.gv.at/dataset/' } },
+        'dct:modified': { compute: 'setTodayIfTitle' }
+      }
+    }
+    const fd = { 'dct:title': { de: 'Test' }, 'dct:identifier': '' }
+    const result = await applyComputes(config, fd, 'de')
+    expect(result['dct:identifier']).toMatch(/^https:\/\/data\.gv\.at\/dataset\/[0-9a-f-]{36}$/)
+    expect(result['dct:modified']).toBe(TODAY)
+  })
+
+  it('covers hidden (visible: false) fields too', async () => {
+    const config = {
+      fields: {
+        'dct:identifier': { visible: false, generate: 'nanoid' },
+        'dct:language': { visible: false, compute: 'setLanguageFromUI' }
+      }
+    }
+    const fd = { 'dct:identifier': '', 'dct:language': '' }
+    const result = await applyComputes(config, fd, 'de')
+    expect(result['dct:identifier']).toHaveLength(21)
+    expect(result['dct:language']).toBe('http://publications.europa.eu/resource/authority/language/DEU')
   })
 })

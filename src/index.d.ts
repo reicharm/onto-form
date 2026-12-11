@@ -257,6 +257,29 @@ export declare function registerVisibility(
   fn?: VisibilityFn
 ): void
 
+// ── Data-level auto-fill ───────────────────────────────────────────────────────
+// The function MetadataForm applies in handleExport() before the "export"
+// event — so hidden fields ("visible": false) are filled too, because the
+// function covers every field of the config regardless of visibility.
+// Also exported for host apps with their own data flow.
+
+/** Apply all "compute" functions and fill all empty "generate" fields of a
+ *  config. Runs for every field, including hidden ones. Returns a new object
+ *  if anything changed, otherwise the same reference. Async because generators
+ *  may be async. */
+export declare function applyComputes(
+  config: FormConfig,
+  formData: FormData,
+  lang: LangCode
+): Promise<FormData>
+
+/** Fill all "generate" fields with an empty value using their ID generator.
+ *  Returns a new object if any field was filled, otherwise the same reference. */
+export declare function applyGenerates(
+  config: FormConfig,
+  formData: FormData
+): Promise<FormData>
+
 // ── Built-in standards ────────────────────────────────────────────────────────
 
 export declare const BUILTIN_STANDARDS: StandardDescriptor[]

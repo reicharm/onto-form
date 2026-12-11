@@ -95,7 +95,7 @@ Methoden:
 
 - `toggleDistributionMode()` – wechselt `distributionMode` zwischen `"inline"` und `"modal"` und schreibt den neuen Wert in `formConfig.fields['dcat:distribution'].distributionMode`
 
-Beim Standardwechsel wird `FormConfigResolver.resolve(standard)` aufgerufen, danach `buildDefaultFormData` und `applyComputes`. Compute-Funktionen laufen außerdem bei jeder Änderung von `formData` (Watcher).
+Beim Standardwechsel wird `FormConfigResolver.resolve(standard)` aufgerufen, danach `buildDefaultFormData`. Compute- und Generate-Funktionen laufen nicht mehr pro Render, sondern in `MetadataForm.handleExport()` per `applyComputes` direkt vor dem `export`-Event (siehe [Compute-Funktionen](#compute-funktionen) bzw. [ID-Generatoren](#id-generatoren)).
 
 `buildDefaultFormData` initialisiert **alle** Feldtypen auf leere Werte (inkl. `date`, `text`, `uri`, `select`).
 
@@ -259,8 +259,9 @@ Neue Transforms: Eintrag in `fieldTransforms.js` als `{ display(stored, opts), e
 
 - `idGenerators`: benannte Generatorfunktionen `(opts?) => string | Promise<string>`
 - `generateId(name, opts)` → `Promise<string | null>`: ruft einen benannten Generator auf
+- `applyGenerates(config, formData)` → `Promise<formData>`: füllt alle `generate`-Felder mit leeren Werten — visibilitätsunabhängig (auch versteckte Felder), idempotent; gibt dieselbe Referenz zurück, wenn sich nichts geändert hat
 
-`TextField` und `URIField` rufen `generateId` auf dem Mount auf (wenn das Feld leer ist) und zeigen einen ↺-Button für manuelle Neugenerierung.
+`applyGenerates` wird intern von `applyComputes` aufgerufen (eine Funktion, die beide Mechanismen abarbeitet). Sichtbare `generate`-Felder füllen die Feld-Komponenten (`TextField`/`URIField`) weiterhin bereits beim Mount für die UI; **alle** Felder — auch versteckte (`"visible": false`), die nie gerendert werden — sind spätestens beim Export gefüllt, weil `MetadataForm.handleExport()` `applyComputes` vor dem `export`-Event aufruft.
 
 Signatur eines Generators:
 
@@ -465,13 +466,15 @@ Im Wizard-Modus wird nur die aktuelle Gruppe validiert (`groupFieldErrors(curren
 `fieldComputes.js` exportiert:
 
 - `fieldComputeFns`: benannte Funktionen
-- `applyComputes(config, formData, lang)`: wendet alle Compute-Funktionen an, gibt neues `formData` zurück (nur bei tatsächlicher Änderung)
+- `applyComputes(config, formData, lang)` → `Promise<formData>`: wendet alle Compute-Funktionen an und füllt anschließend alle leeren `generate`-Felder (via `applyGenerates`); gibt neues `formData` zurück (nur bei tatsächlicher Änderung)
 
 **Signatur**: `(formData, lang, fieldId) => value | undefined`
 
 `fieldId` als drittes Argument ermöglicht selbstreferentielle Prüfungen (z. B. `setTodayIfTitleAndEmpty` prüft `data[fieldId]`).
 
-`applyComputes` verhindert rekursive Watcher-Schleifen durch Gleichheitsprüfung vor der Zuweisung.
+`applyComputes` ist idempotent: Die Compute-Funktionen prüfen auf Gleichheit vor der Zuweisung, und `applyGenerates` füllt nur noch leere Felder. Deshalb ist ein erneuter Aufruf ohne Effekt — sicher, auch wenn die Funktion mehrfach (z. B. zusätzlich in der Host-App) aufgerufen wird.
+
+**Auszuführung:** `applyComputes` iteriert über die komplette `fields`-Map, unabhängig von `visible` — versteckte Felder werden also genauso befüllt wie sichtbare. `MetadataForm.handleExport()` ruft sie direkt vor dem `export`-Event auf, damit jede Einbettung (Demo-App und Library) garantierte, vollständige Daten an die Host-App übergibt. Sichtbare `generate`-Felder füllen ihre Feld-Komponenten (`TextField`/`URIField`) zusätzlich bereits beim Mount für die UI.
 
 ---
 
@@ -484,13 +487,23 @@ Nutzer-Eingabe
 MetadataForm emittiert update:modelValue
       │
       ▼
-App.vue: formData = event
+Host-App (v-model): formData = event → MetadataForm re-rendert
+```
+
+**Auto-Fill (Compute/Generate) — beim Export:**
+
+```
+Export-Button (MetadataForm.handleExport)
       │
       ▼
-applyComputes(config, formData, lang)
+applyComputes(config, modelValue, lang)  ← asynchron; Compute + Generate,
+                                           alle Felder inkl. "visible": false
       │
       ▼
-formData (reaktiv) → MetadataForm re-rendert
+nur bei tatsächlicher Änderung: update:modelValue emittieren
+      │
+      ▼
+"remember"-Werte in SuggestionsStore speichern → export-Event
 ```
 
 **Import-Fluss:**
@@ -499,10 +512,7 @@ formData (reaktiv) → MetadataForm re-rendert
 ImportPanel: Datei/Text → RDFImporter → importiertes Objekt
       │
       ▼
-App.vue: formData = { ...formData, ...importiertes Objekt }
-      │
-      ▼
-applyComputes (nur für noch leere Felder, je nach compute-Funktion)
+Host-App (v-model): formData = { ...formData, ...importiertes Objekt }
 ```
 
 ---

@@ -29,10 +29,10 @@ describe('registerValidator', () => {
 
 // ── computes ──────────────────────────────────────────────────────────────────
 describe('registerCompute', () => {
-  it('registers a custom compute function', () => {
+  it('registers a custom compute function', async () => {
     registerCompute('alwaysFoo', () => 'foo')
     const config = { fields: { 'ex:field': { compute: 'alwaysFoo' } } }
-    const result = applyComputes(config, { 'ex:field': '' }, 'de')
+    const result = await applyComputes(config, { 'ex:field': '' }, 'de')
     expect(result['ex:field']).toBe('foo')
   })
 

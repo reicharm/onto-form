@@ -235,6 +235,7 @@ function fieldComponent(field) {
 }
 import { validateForm, hasValue, isFilled } from '../composables/useValidation.js'
 import { applyEncode } from '../config/fieldTransforms.js'
+import { applyComputes } from '../config/fieldComputes.js'
 import { evaluateVisibleIf } from '../config/fieldVisibility.js'
 import { suggestionsStore } from '../services/SuggestionsStore.js'
 import { SHACLValidationService } from '../services/SHACLValidationService.js'
@@ -353,16 +354,30 @@ async function navigateToField({ fieldId, groupId }) {
   el?.querySelector('input,textarea,select')?.focus()
 }
 
-function handleExport({ draft = false } = {}) {
-  if (!isValid.value) return
-  // Save values of all "remember" fields before exporting
-  const fields = props.config?.fields || {}
-  for (const [id, field] of Object.entries(fields)) {
-    if (field.remember && props.modelValue?.[id] != null) {
-      suggestionsStore.save(id, props.modelValue[id])
+// Guards against double export events while async computation/generation is in flight.
+const preparingExport = ref(false)
+
+async function handleExport({ draft = false } = {}) {
+  if (!isValid.value || preparingExport.value) return
+  preparingExport.value = true
+  try {
+    // Fill every compute/generate field — including hidden ("visible": false)
+    // fields that are never rendered — so the host app serializes complete data.
+    // Idempotent: returns the same reference when nothing changed.
+    const data = props.modelValue || {}
+    const prepared = await applyComputes(props.config, data, props.lang)
+    if (prepared !== data) emit('update:modelValue', prepared)
+    // Save values of all "remember" fields before exporting
+    const fields = props.config?.fields || {}
+    for (const [id, field] of Object.entries(fields)) {
+      if (field.remember && prepared[id] != null) {
+        suggestionsStore.save(id, prepared[id])
+      }
     }
+    emit('export', { draft })
+  } finally {
+    preparingExport.value = false
   }
-  emit('export', { draft })
 }
 
 // Wizard state

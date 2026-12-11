@@ -77,3 +77,41 @@ export async function generateId(name, opts) {
   }
   return fn(opts) ?? null
 }
+
+/**
+ * Run the "generate" functions declared in the config against current form data.
+ *
+ * This runs at the data level, not in the field component, so that hidden
+ * fields ("visible": false) get generated values too — their component is
+ * never rendered and would otherwise stay empty and be missing from exports.
+ *
+ * Only fields with an empty value (null, undefined or "") are filled —
+ * imported or manually entered values are preserved. Idempotent: calling it
+ * again on already-filled data returns the same formData reference.
+ *
+ * Generators may be async (see above), so this is async as well.
+ *
+ * @param {object} config - resolved form config with a `fields` map
+ * @param {object} formData - current form data
+ * @returns {Promise<object>} new object if at least one field was filled,
+ *   otherwise the same formData reference
+ */
+export async function applyGenerates(config, formData) {
+  if (!config?.fields) return formData
+
+  let updated = false
+  const next = { ...formData }
+
+  for (const [fieldId, field] of Object.entries(config.fields)) {
+    if (!field.generate) continue
+    const current = next[fieldId]
+    if (current !== undefined && current !== null && current !== '') continue
+    const value = await generateId(field.generate, field.generateOptions)
+    if (value != null && value !== current) {
+      next[fieldId] = value
+      updated = true
+    }
+  }
+
+  return updated ? next : formData
+}
