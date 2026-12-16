@@ -162,6 +162,24 @@ Referenz in der UI-Config:
 
 ---
 
+### applyComputes
+
+Die Library stellt zusätzlich `applyComputes` zur Verfügung, wenn eine Host-Anwendung Compute-Funktionen **ohne** das `MetadataForm`-Komponenten-System anwenden möchte (z. B. in einem eigenen Formular, nach einem Import, oder bei Batch-Verarbeitung).
+
+```js
+import { applyComputes, FormConfigResolver } from 'onto-form'
+
+const config = await FormConfigResolver.resolve('dcat-ap-at')
+const formData = { 'dct:title': { de: 'Test', en: 'Test' } }
+
+const updated = applyComputes(config, formData, 'de')
+// updated enthält jetzt 'dct:issued' usw., falls die Config dafür Compute-Funktionen definiert.
+```
+
+`applyComputes` gibt `formData` unverändert zurück, wenn keine Compute-Funktion einen Wert geändert hat, sonst ein neues Objekt. So lassen sich reaktive Watcher ohne Schleife nutzen.
+
+---
+
 ### Transforms
 
 **Signatur:** `{ display(stored, opts), encode(display, opts, stored) }`

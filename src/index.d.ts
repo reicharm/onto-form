@@ -313,6 +313,17 @@ export declare function registerCompute(
   fn?: ComputeFn
 ): void
 
+/**
+ * Apply all compute functions declared in the config to the given form data.
+ * Returns the same formData object unchanged when no field changed, otherwise
+ * a new object with updated values.
+ */
+export declare function applyComputes(
+  config: FormConfig | null | undefined,
+  formData: FormData,
+  lang: LangCode
+): FormData
+
 export declare function registerTransform(
   nameOrMap: string | Record<string, TransformPair>,
   transform?: TransformPair

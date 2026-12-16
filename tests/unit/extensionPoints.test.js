@@ -1,8 +1,17 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import * as publicApi from '../../src/index.js'
 import { fieldValidators, registerValidator } from '../../src/config/fieldValidators.js'
 import { fieldComputeFns, registerCompute, applyComputes } from '../../src/config/fieldComputes.js'
 import { fieldTransforms, registerTransform, applyDisplay, applyEncode } from '../../src/config/fieldTransforms.js'
 import { fieldVisibilityFns, registerVisibility, evaluateVisibleIf } from '../../src/config/fieldVisibility.js'
+
+// ── public library exports ────────────────────────────────────────────────────
+describe('public library exports', () => {
+  it('exposes applyComputes for library consumers', () => {
+    expect(typeof publicApi.applyComputes).toBe('function')
+    expect(publicApi.applyComputes).toBe(applyComputes)
+  })
+})
 
 // ── validators ────────────────────────────────────────────────────────────────
 describe('registerValidator', () => {
