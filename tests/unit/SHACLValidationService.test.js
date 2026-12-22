@@ -100,6 +100,15 @@ describe('SHACLValidationService', () => {
     })
   })
 
+  describe('sh:nodeKind judges values the way they are exported', () => {
+    it('accepts a URL as dct:identifier and in text fields where a literal is required', async () => {
+      const ttl = makeTTL(prop('dct:identifier', `sh:nodeKind <${SH}Literal> ;`) + prop('dcat:version', `sh:nodeKind <${SH}Literal> ;`))
+      const config = { fields: { 'dct:identifier': { type: 'text' }, 'dcat:version': { type: 'text' } } }
+      const result = await svc.validate(ttl, { 'dct:identifier': 'https://www.data.gv.at/katalog/datasets/1', 'dcat:version': 'https://example.at/v1' }, config)
+      expect(result.violations).toEqual([])
+    })
+  })
+
   describe('sh:nodeKind sh:IRI', () => {
     const IRI = `${SH}IRI`
     const ttl = makeTTL(prop('dcat:landingPage', `sh:nodeKind <${IRI}> ;`))

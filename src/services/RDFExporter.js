@@ -189,6 +189,18 @@ function identifierOf(formData) {
   return first == null || first === '' ? '' : String(first)
 }
 
+/**
+ * The RDF terms a top-level field value is exported as. The SHACL check uses
+ * this too, so it judges exactly what ends up in the exported document.
+ *
+ * dct:identifier doubles as the subject IRI / rdf:about / @id, but DCAT-AP
+ * also wants it as its own literal — always a literal, never a resource
+ * reference, even when its value looks like a URI.
+ */
+export function exportedTerms(key, value, field, ctx = {}) {
+  return buildObjects(key, value, field, { ...ctx, forceLiteral: key === 'dct:identifier' })
+}
+
 function buildProps(formData, fields, known) {
   const props = []
   const seen = new Set()
@@ -196,10 +208,7 @@ function buildProps(formData, fields, known) {
     if (rawKey === '@id') continue
     const key = normalizePredicate(rawKey, known)
     if (!key) continue
-    // dct:identifier doubles as the subject IRI / rdf:about / @id, but DCAT-AP
-    // also wants it as its own literal — always a literal, never a resource
-    // reference, even when its value looks like a URI.
-    const objs = buildObjects(key, value, fields?.[rawKey] ?? fields?.[key], { forceLiteral: key === 'dct:identifier', seen, known })
+    const objs = exportedTerms(key, value, fields?.[rawKey] ?? fields?.[key], { seen, known })
     if (objs.length) props.push({ pred: key, objs })
   }
   return props
