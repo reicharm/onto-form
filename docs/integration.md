@@ -243,7 +243,23 @@ const rdfxml  = await exporter.toRDFXML(formData.value, formConfig)
 
 `formConfig` ist das Ergebnis von `FormConfigResolver.resolve()`. Der Exporter liest daraus alles, was er braucht: `rootClass` (Typ des Wurzelknotens), `prefixes` (die `@prefix`-Deklarationen des SHACL-Dokuments, z. B. `dzg:`) und `fields` (Feldkonfiguration — daraus kennt er den exakten XSD-Datentyp numerischer Felder wie `dcat:byteSize`, die als `"1"^^xsd:nonNegativeInteger` ausgegeben werden). **Übergeben Sie deshalb immer die aufgelöste Config** und nicht nur die Formulardaten bzw. einen `standard`-String: ohne `fields` werden Zahlen als untypisierte Literale exportiert, ohne `prefixes` fehlen die Namespace-Deklarationen eigener Profile.
 
+Ruft man den Exporter ohne Feldmetadaten auf, gibt er einmalig eine Warnung in der Konsole aus (`[RDFExporter] No field metadata was passed …`), damit ein falscher Aufruf nicht unbemerkt als normaler, nur untypisierter Export durchgeht.
+
 Gleichwertig ist die Positionsform `toTurtle(formData, standard, rootClass, prefixes, fields)` (so ruft `ExportPanel` den Exporter auf).
+
+Aus `fields` bestimmt der Exporter auch, **wie** ein einfacher Wert geschrieben wird – nach dem Feldtyp, nicht nach dem Aussehen des Werts:
+
+| Feldtyp | Ausgabe |
+| --- | --- |
+| `text`, `textarea`, `langstring` | Literal (auch wenn der Text wie eine URL oder ein Datum aussieht) – Ausnahme `dcat:mediaType`, `vcard:hasTelephone` und `dct:publisher`: eine vollständige IRI wird als IRI geschrieben |
+| `uri` | IRI, sobald ein Schema vorhanden ist; unzulässige Zeichen (z. B. Leerzeichen) werden prozentkodiert |
+| `email` | `mailto:`-IRI |
+| `select`, `multiselect`, `searchselect` | IRI; ein Wert, der keine gültige IRI ist, als Literal |
+| `date` | `xsd:date` (`JJJJ-MM-TT`) bzw. `xsd:dateTime` (mit Uhrzeit) |
+| `number` | Literal mit dem XSD-Datentyp des Felds |
+| `map` | `geo:wktLiteral` für WKT, sonst wie `uri` |
+
+`vcard:hasEmail` und `foaf:mbox` werden als `mailto:`-IRI geschrieben (der Importer entfernt das Schema für das Formular). Nur für Felder ohne Konfiguration wird der Typ wie bisher aus dem Wert abgeleitet – eine IRI mit Leerzeichen o. Ä. entsteht dabei nie.
 
 ---
 

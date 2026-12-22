@@ -60,7 +60,7 @@
       "multiple": false,
       "label": { "de": "Themen", "en": "Themes" },
       "hint": { "de": "Thematische Kategorisierung der Applikation", "en": "Thematic categorisation of the application" },
-      "optionsSource": "/vocabularies/themes.json",
+      "optionsSource": "/vocabularies/data-theme.json",
       "order": 4,
       "visible": true
     },

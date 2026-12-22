@@ -1,14 +1,10 @@
-import { isURI, isDate, isWKT } from './rdfTypeUtils.js'
+import { isURI, isDate, isDateTime, isWKT, encodeIri } from './rdfTypeUtils.js'
 import { expandXsdDatatype } from './numericDatatypes.js'
+import { WELL_KNOWN_PREFIXES, CORE_PREFIXES } from './namespaces.js'
 
+// JSON-LD term definitions (value coercion). The prefix definitions are added
+// per export, see namespacesFor().
 const CONTEXT = {
-  dct: 'http://purl.org/dc/terms/',
-  dcat: 'http://www.w3.org/ns/dcat#',
-  foaf: 'http://xmlns.com/foaf/0.1/',
-  skos: 'http://www.w3.org/2004/02/skos/core#',
-  vcard: 'http://www.w3.org/2006/vcard/ns#',
-  xsd: 'http://www.w3.org/2001/XMLSchema#',
-  rdfs: 'http://www.w3.org/2000/01/rdf-schema#',
   'dct:title': { '@container': '@language' },
   'dct:description': { '@container': '@language' },
   'dct:issued': { '@type': 'xsd:date' },
@@ -17,16 +13,7 @@ const CONTEXT = {
   'dcat:downloadURL': { '@type': '@id' },
   'dct:publisher': { '@type': '@id' },
   'dcat:theme': { '@type': '@id' },
-  'dct:spatial': { '@type': '@id' },
-  dcatapatdmp: 'http://dcat-ap.at/dev/dmp/'
-}
-
-// Merge the SHACL document's own @prefix declarations (as resolved by
-// SHACLParser/BaseConfigResolver, e.g. DZG's dzg:/dcatat:/stat: namespaces)
-// on top of a base prefix map. Document prefixes win on a name collision,
-// since they reflect what the loaded profile actually declared.
-function mergePrefixes(base, docPrefixes) {
-  return { ...base, ...(docPrefixes || {}) }
+  'dct:spatial': { '@type': '@id' }
 }
 
 const GEO_NS = 'http://www.opengis.net/ont/geosparql#'
@@ -42,14 +29,105 @@ const GEO_WKT = 'geo:wktLiteral'
 // falsy-but-valid value 0 behave identically everywhere. The three
 // serializers below are thin views over this tree.
 
+// BCP 47 shape. An invalid tag would make the whole document invalid (Turtle
+// @lang, XML attribute), so such a literal is written without a language.
+const LANG_TAG = /^[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*$/
+
 function literal(value, extra = {}) {
-  return { kind: 'literal', value: String(value), ...extra }
+  const node = { kind: 'literal', value: String(value), ...extra }
+  if (node.lang && !LANG_TAG.test(node.lang)) delete node.lang
+  return node
 }
+
+// xsd:decimal / xsd:integer lexical form: plain digits, never an exponent
+// (String(1e21) is "1e+21"), and NaN / Infinity have none at all.
+function numberLexical(value) {
+  const n = typeof value === 'number' ? value : Number(String(value).trim())
+  if (!Number.isFinite(n)) return null
+  if (typeof value === 'string' && /^[+-]?\d+(\.\d+)?$/.test(value.trim())) return value.trim()
+  const text = String(n)
+  return /e/i.test(text) ? n.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 }) : text
+}
+
+// A property name is either a prefixed name (dct:title) or a full IRI, with or
+// without angle brackets. Anything else cannot be written in any RDF syntax.
+const CURIE = /^[A-Za-z][\w-]*:[A-Za-z0-9_](?:[\w.-]*[\w-])?$/
+const LOCAL = /^[A-Za-z0-9_](?:[\w.-]*[\w-])?$/
+const ABSOLUTE_IRI = /^[a-z][a-z0-9+.-]*:\/\/[^\s<>"{}|\\^`]+$/i
+
+function normalizePredicate(key, known) {
+  let k = String(key).trim()
+  if (k.startsWith('<') && k.endsWith('>')) k = k.slice(1, -1)
+  if (CURIE.test(k)) return k
+  if (!ABSOLUTE_IRI.test(k)) return null
+  let best = null
+  for (const [prefix, ns] of Object.entries(known || {})) {
+    if (k.startsWith(ns) && LOCAL.test(k.slice(ns.length)) && (!best || ns.length > best.ns.length)) best = { prefix, ns }
+  }
+  return best ? `${best.prefix}:${k.slice(best.ns.length)}` : k
+}
+
+const isAbsoluteIri = (name) => ABSOLUTE_IRI.test(name)
 
 // The resolved field config (formConfig.fields, with nested subFields) tells
 // us the exact xsd: datatype a numeric field must be exported with.
 function numericDatatype(field) {
   return field?.type === 'number' ? (field.datatype || 'xsd:decimal') : null
+}
+
+const iriNode = (text) => ({ kind: 'iri', value: encodeIri(text) })
+const iriOrLiteral = (text) => [isURI(text) ? iriNode(text) : literal(text)]
+
+// Properties whose value is an e-mail address held as a mailto: IRI in RDF;
+// RDFImporter strips the scheme for the form (SUBFIELD_CLEAN), this adds it back.
+const MAILTO_PROPS = new Set(['vcard:hasEmail', 'foaf:mbox'])
+
+// Free-text form fields whose RDF value is nonetheless a resource when the
+// user enters a full IRI (an IANA media type, tel:+43..., an organisation's IRI).
+const IRI_TEXT_PROPS = new Set(['dcat:mediaType', 'vcard:hasTelephone', 'dct:publisher'])
+
+// A plain (non-structured) value, typed by its field config when there is
+// one; heuristics (URI / date / WKT sniffing) only for fields without config.
+function scalarObject(key, text, field) {
+  // email fields hold the bare address (see URIField email mode) and are
+  // exported as a mailto: IRI, which SHACL requires (sh:nodeKind sh:IRI)
+  if (field?.type === 'email') {
+    const bare = text.trim().replace(/^mailto:/i, '')
+    return bare ? [iriNode(`mailto:${bare}`)] : []
+  }
+  if (MAILTO_PROPS.has(key)) {
+    const addr = text.trim()
+    if (/\s/.test(addr) || !addr.includes('@')) return [literal(text)]
+    return [iriNode(/^mailto:/i.test(addr) ? addr : `mailto:${addr}`)]
+  }
+
+  switch (field?.type) {
+    case 'text':
+    case 'textarea':
+    case 'langstring':
+      return IRI_TEXT_PROPS.has(key) ? iriOrLiteral(text) : [literal(text)]
+    case 'uri':
+      // A field the config says is a URI is an IRI as soon as it has a scheme.
+      return /^[a-z][a-z0-9+.-]*:\S/i.test(text) ? [iriNode(text)] : [literal(text)]
+    case 'select':
+    case 'multiselect':
+    case 'searchselect':
+      return iriOrLiteral(text)
+    case 'map':
+      if (isWKT(text)) return [literal(text, { datatype: GEO_WKT })]
+      return iriOrLiteral(text)
+    case 'date':
+      if (isDate(text)) return [literal(text, { datatype: 'xsd:date' })]
+      if (isDateTime(text)) return [literal(text, { datatype: 'xsd:dateTime' })]
+      return [literal(text)]
+  }
+
+  // No (or an unknown) field type: infer from the value.
+  if (isURI(text)) return [iriNode(text)]
+  if (isDate(text)) return [literal(text, { datatype: 'xsd:date' })]
+  if (isDateTime(text)) return [literal(text, { datatype: 'xsd:dateTime' })]
+  if (isWKT(text)) return [literal(text, { datatype: GEO_WKT })]
+  return [literal(text)]
 }
 
 function subFieldOf(field, key) {
@@ -60,7 +138,11 @@ function buildObjects(key, value, field, ctx = {}) {
   if (value == null || value === '') return []
 
   if (Array.isArray(value)) {
-    return value.flatMap(item => buildObjects(key, item, field, { ...ctx, arrayItem: true }))
+    if (ctx.seen?.has(value)) return []
+    ctx.seen?.add(value)
+    const items = value.flatMap(item => buildObjects(key, item, field, { ...ctx, arrayItem: true }))
+    ctx.seen?.delete(value)
+    return items
   }
 
   if (typeof value === 'object') {
@@ -69,12 +151,17 @@ function buildObjects(key, value, field, ctx = {}) {
 
     // Sub-object → blank node (recursive)
     if (isSubObject(value)) {
+      if (ctx.seen?.has(value)) return [] // circular reference
+      ctx.seen?.add(value)
       const props = []
       for (const [subKey, subVal] of Object.entries(value)) {
-        if (!subKey.includes(':') || subKey === 'rdf:type') continue
-        const objs = buildObjects(subKey, subVal, subFieldOf(field, subKey), { nested: true })
-        if (objs.length) props.push({ pred: subKey, objs })
+        if (subKey === 'rdf:type') continue
+        const pred = normalizePredicate(subKey, ctx.known)
+        if (!pred) continue
+        const objs = buildObjects(pred, subVal, subFieldOf(field, subKey), { nested: true, seen: ctx.seen, known: ctx.known })
+        if (objs.length) props.push({ pred, objs })
       }
+      ctx.seen?.delete(value)
       if (!props.length) return []
       const type = value['rdf:type'] || (ctx.arrayItem && !ctx.nested ? 'dcat:Distribution' : undefined)
       return [{ kind: 'bnode', type, props }]
@@ -87,17 +174,11 @@ function buildObjects(key, value, field, ctx = {}) {
   const text = String(value)
   if (ctx.forceLiteral) return [literal(text)]
   const numeric = numericDatatype(field)
-  if (numeric) return [literal(text, { datatype: numeric })]
-  // email fields hold the bare address (see URIField email mode) and are
-  // exported as a mailto: IRI, which SHACL requires (sh:nodeKind sh:IRI)
-  if (field?.type === 'email') {
-    const bare = text.replace(/^mailto:/i, '')
-    return bare ? [{ kind: 'iri', value: `mailto:${bare}` }] : []
+  if (numeric) {
+    const lexical = numberLexical(value)
+    return lexical === null ? [] : [literal(lexical, { datatype: numeric })]
   }
-  if (isURI(value)) return [{ kind: 'iri', value: text }]
-  if (isDate(value)) return [literal(text, { datatype: 'xsd:date' })]
-  if (isWKT(value)) return [literal(text, { datatype: GEO_WKT })]
-  return [literal(text)]
+  return scalarObject(key, text, field)
 }
 
 // dct:identifier is a repeatable field in some profiles (stored as an array),
@@ -108,14 +189,17 @@ function identifierOf(formData) {
   return first == null || first === '' ? '' : String(first)
 }
 
-function buildProps(formData, fields) {
+function buildProps(formData, fields, known) {
   const props = []
-  for (const [key, value] of Object.entries(formData || {})) {
-    if (key === '@id') continue
+  const seen = new Set()
+  for (const [rawKey, value] of Object.entries(formData || {})) {
+    if (rawKey === '@id') continue
+    const key = normalizePredicate(rawKey, known)
+    if (!key) continue
     // dct:identifier doubles as the subject IRI / rdf:about / @id, but DCAT-AP
     // also wants it as its own literal — always a literal, never a resource
     // reference, even when its value looks like a URI.
-    const objs = buildObjects(key, value, fields?.[key], { forceLiteral: key === 'dct:identifier' })
+    const objs = buildObjects(key, value, fields?.[rawKey] ?? fields?.[key], { forceLiteral: key === 'dct:identifier', seen, known })
     if (objs.length) props.push({ pred: key, objs })
   }
   return props
@@ -165,6 +249,8 @@ function jsonProps(props) {
 
 // ── Turtle view ───────────────────────────────────────────────────────────────
 
+const ttlName = (name) => (isAbsoluteIri(name) ? `<${encodeIri(name)}>` : name)
+
 function ttlObject(node, indent) {
   if (node.kind === 'iri') return `<${node.value}>`
   if (node.kind === 'literal') {
@@ -174,9 +260,9 @@ function ttlObject(node, indent) {
     return text
   }
   const lines = []
-  if (node.type) lines.push(`a ${node.type}`)
+  if (node.type) lines.push(`a ${ttlName(node.type)}`)
   for (const { pred, objs } of node.props) {
-    lines.push(`${pred} ${objs.map(o => ttlObject(o, indent + 4)).join(', ')}`)
+    lines.push(`${ttlName(pred)} ${objs.map(o => ttlObject(o, indent + 4)).join(', ')}`)
   }
   const pad = ' '.repeat(indent + 4)
   const body = lines.map((l, i) => pad + l + (i < lines.length - 1 ? ' ;' : '')).join('\n')
@@ -185,129 +271,203 @@ function ttlObject(node, indent) {
 
 // ── RDF/XML view ──────────────────────────────────────────────────────────────
 
-function xmlProperty(pred, node, indent) {
+// Element names must be prefixed names; a property that is a full IRI gets the
+// prefix its namespace already has, or a generated one (ns1, ns2, ...).
+function makeQname(nsMap) {
+  const prefixByNs = new Map(Object.entries(nsMap).map(([prefix, ns]) => [ns, prefix]))
+  const added = {}
+  let counter = 0
+  const qname = (name) => {
+    if (!isAbsoluteIri(name)) return name
+    const m = /^(.*[#/])([A-Za-z_][\w.-]*)$/.exec(name)
+    if (!m) return null
+    let prefix = prefixByNs.get(m[1])
+    if (!prefix) {
+      do prefix = `ns${++counter}`; while (nsMap[prefix])
+      prefixByNs.set(m[1], prefix)
+      added[prefix] = m[1]
+    }
+    return `${prefix}:${m[2]}`
+  }
+  return { qname, added }
+}
+
+function xmlProperty(pred, node, indent, qname) {
+  const name = qname(pred)
+  if (!name) return ''
   const pad = ' '.repeat(indent)
-  if (node.kind === 'iri') return `${pad}<${pred} rdf:resource="${escapeXML(node.value)}"/>`
+  if (node.kind === 'iri') return `${pad}<${name} rdf:resource="${escapeXML(node.value)}"/>`
   if (node.kind === 'literal') {
     const attr = node.lang ? ` xml:lang="${node.lang}"`
       : node.datatype ? ` rdf:datatype="${expandDatatype(node.datatype)}"` : ''
-    return `${pad}<${pred}${attr}>${escapeXML(node.value)}</${pred}>`
+    return `${pad}<${name}${attr}>${escapeXML(node.value)}</${name}>`
   }
-  const tag = node.type || 'rdf:Description'
+  const tag = (node.type && qname(node.type)) || 'rdf:Description'
   const inner = node.props
-    .flatMap(p => p.objs.map(o => xmlProperty(p.pred, o, indent + 4)))
+    .flatMap(p => p.objs.map(o => xmlProperty(p.pred, o, indent + 4, qname)))
+    .filter(Boolean)
     .join('\n')
-  return `${pad}<${pred}>\n${pad}  <${tag}>\n${inner}\n${pad}  </${tag}>\n${pad}</${pred}>`
+  return `${pad}<${name}>\n${pad}  <${tag}>\n${inner}\n${pad}  </${tag}>\n${pad}</${name}>`
+}
+
+
+// ── Namespaces ────────────────────────────────────────────────────────────────
+// Every export declares the core namespaces, every prefix the data actually
+// uses (looked up in the profile's own @prefix declarations first, then the
+// library's well-known table), and all of the profile's own prefixes. A prefix
+// that is used but declared nowhere would make the document invalid, so say so.
+
+const prefixOf = (name) => {
+  const i = name.indexOf(':')
+  return i > 0 && !name.startsWith('//', i + 1) ? name.slice(0, i) : null
+}
+
+function collectPrefixes(props, used) {
+  for (const { pred, objs } of props) {
+    used.add(prefixOf(pred))
+    for (const o of objs) {
+      if (o.kind === 'literal' && o.datatype) used.add(prefixOf(o.datatype))
+      if (o.kind === 'bnode') {
+        if (o.type) used.add(prefixOf(o.type))
+        collectPrefixes(o.props, used)
+      }
+    }
+  }
+  return used
+}
+
+const knownPrefixes = (docPrefixes) => ({ ...WELL_KNOWN_PREFIXES, ...(docPrefixes || {}) })
+
+const warnedPrefixes = new Set()
+
+function namespacesFor(props, rootClass, docPrefixes) {
+  const known = { ...WELL_KNOWN_PREFIXES, ...(docPrefixes || {}) }
+  const used = collectPrefixes(props, new Set([prefixOf(rootClass)]))
+  used.delete(null)
+  const ns = {}
+  for (const p of CORE_PREFIXES) ns[p] = known[p]
+  for (const p of used) if (known[p]) ns[p] = known[p]
+  Object.assign(ns, docPrefixes || {})
+  const unknown = [...used].filter(p => !known[p] && !warnedPrefixes.has(p))
+  if (unknown.length) {
+    unknown.forEach(p => warnedPrefixes.add(p))
+    console.warn(
+      `[RDFExporter] The prefix(es) ${unknown.map(p => `"${p}:"`).join(', ')} are used but not declared by the profile ` +
+      'or known to the library, so the exported document will not be valid RDF. Declare them in the SHACL ' +
+      "shape's @prefix list."
+    )
+  }
+  return ns
 }
 
 // Host apps pass the resolved config straight through —
 // exporter.toTurtle(formData, formConfig) — so rootClass, the SHACL document's
 // prefixes and the field metadata (numeric datatypes) all come from it. The
 // positional form (standard, rootClass, prefixes, fields) stays supported.
-function exportOptions(standardOrConfig, rootClass, prefixes, fields) {
+function exportOptions(formData, standardOrConfig, rootClass, prefixes, fields) {
   if (standardOrConfig && typeof standardOrConfig === 'object') {
-    return {
-      rootClass: standardOrConfig.rootClass || 'dcat:Dataset',
-      prefixes: standardOrConfig.prefixes,
-      fields: standardOrConfig.fields
-    }
+    rootClass = standardOrConfig.rootClass || 'dcat:Dataset'
+    prefixes = standardOrConfig.prefixes
+    fields = standardOrConfig.fields
   }
+  warnIfNoFieldMetadata(formData, fields)
   return { rootClass, prefixes, fields }
+}
+
+// Without field metadata a wrong call looks like a normal export (numbers just
+// come out untyped), so say so — once, not on every export.
+let warnedNoFieldMetadata = false
+function warnIfNoFieldMetadata(formData, fields) {
+  if (fields !== undefined || warnedNoFieldMetadata || !Object.keys(formData || {}).length) return
+  warnedNoFieldMetadata = true
+  console.warn(
+    '[RDFExporter] No field metadata was passed: numeric values are exported as untyped ' +
+    'literals and custom prefixes are not declared. Pass the resolved config, e.g. ' +
+    'exporter.toTurtle(formData, formConfig).'
+  )
 }
 
 export class RDFExporter {
   toJSONLD(formData, standardOrConfig, rootClass = 'dcat:Dataset', prefixes, fields) {
-    ;({ rootClass, prefixes, fields } = exportOptions(standardOrConfig, rootClass, prefixes, fields))
-    const context = { ...CONTEXT }
-    for (const [prefix, ns] of Object.entries(prefixes || {})) {
-      if (ns) context[prefix] = ns
-    }
+    ;({ rootClass, prefixes, fields } = exportOptions(formData, standardOrConfig, rootClass, prefixes, fields))
+    const props = buildProps(formData, fields, knownPrefixes(prefixes))
+    const id = identifierOf(formData)
     const doc = {
-      '@context': context,
+      '@context': { ...namespacesFor(props, rootClass, prefixes), ...CONTEXT },
       '@type': rootClass,
-      '@id': identifierOf(formData) && isURI(identifierOf(formData)) ? identifierOf(formData) : `_:dataset_${Date.now()}`,
-      ...jsonProps(buildProps(formData, fields))
+      '@id': id && isURI(id) ? encodeIri(id) : `_:dataset_${Date.now()}`,
+      ...jsonProps(props)
     }
     return JSON.stringify(doc, null, 2)
   }
 
   toRDFXML(formData, standardOrConfig, rootClass = 'dcat:Dataset', prefixes, fields) {
-    ;({ rootClass, prefixes, fields } = exportOptions(standardOrConfig, rootClass, prefixes, fields))
-    const nsMap = mergePrefixes({
-      rdf: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
-      dct: 'http://purl.org/dc/terms/',
-      dcat: 'http://www.w3.org/ns/dcat#',
-      foaf: 'http://xmlns.com/foaf/0.1/',
-      skos: 'http://www.w3.org/2004/02/skos/core#',
-      vcard: 'http://www.w3.org/2006/vcard/ns#',
-      xsd: 'http://www.w3.org/2001/XMLSchema#',
-      rdfs: 'http://www.w3.org/2000/01/rdf-schema#',
-      dcatapatdmp: 'http://dcat-ap.at/dev/dmp/'
-    }, prefixes)
-    const nsDecls = Object.entries(nsMap)
-      .map(([prefix, ns]) => `  xmlns:${prefix}="${ns}"`)
-      .join('\n')
+    ;({ rootClass, prefixes, fields } = exportOptions(formData, standardOrConfig, rootClass, prefixes, fields))
+    const props = buildProps(formData, fields, knownPrefixes(prefixes))
+    const nsMap = namespacesFor(props, rootClass, prefixes)
+    const { qname, added } = makeQname(nsMap)
 
     const id = identifierOf(formData)
-    const aboutAttr = id && isURI(id) ? ` rdf:about="${escapeXML(id)}"` : ''
+    const aboutAttr = id && isURI(id) ? ` rdf:about="${escapeXML(encodeIri(id))}"` : ''
+    const root = qname(rootClass) || 'dcat:Dataset'
 
-    const lines = buildProps(formData, fields)
-      .flatMap(p => p.objs.map(o => xmlProperty(p.pred, o, 4)))
+    const lines = props.flatMap(p => p.objs.map(o => xmlProperty(p.pred, o, 4, qname))).filter(Boolean)
+    const nsDecls = Object.entries({ ...nsMap, ...added })
+      .map(([prefix, ns]) => `  xmlns:${prefix}="${ns}"`)
+      .join('\n')
 
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
       `<rdf:RDF\n${nsDecls}>`,
-      `  <${rootClass}${aboutAttr}>`,
+      `  <${root}${aboutAttr}>`,
       ...lines,
-      `  </${rootClass}>`,
+      `  </${root}>`,
       '</rdf:RDF>',
     ].join('\n')
   }
 
   toTurtle(formData, standardOrConfig, rootClass = 'dcat:Dataset', docPrefixes, fields) {
-    ;({ rootClass, prefixes: docPrefixes, fields } = exportOptions(standardOrConfig, rootClass, docPrefixes, fields))
-    const nsMap = mergePrefixes({
-      dct: 'http://purl.org/dc/terms/',
-      dcat: 'http://www.w3.org/ns/dcat#',
-      foaf: 'http://xmlns.com/foaf/0.1/',
-      xsd: 'http://www.w3.org/2001/XMLSchema#',
-      skos: 'http://www.w3.org/2004/02/skos/core#',
-      vcard: 'http://www.w3.org/2006/vcard/ns#',
-      rdf: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
-      geo: GEO_NS,
-      locn: 'http://www.w3.org/ns/locn#',
-      dcatapatdmp: 'http://dcat-ap.at/dev/dmp/'
-    }, docPrefixes)
+    ;({ rootClass, prefixes: docPrefixes, fields } = exportOptions(formData, standardOrConfig, rootClass, docPrefixes, fields))
+    const props = buildProps(formData, fields, knownPrefixes(docPrefixes))
+    const nsMap = namespacesFor(props, rootClass, docPrefixes)
     const prefixes = [
       ...Object.entries(nsMap).map(([prefix, ns]) => `@prefix ${prefix}: <${ns}> .`),
       ''
     ]
 
     const id = identifierOf(formData)
-    const subject = id && isURI(id) ? `<${id}>` : `_:dataset`
+    const subject = id && isURI(id) ? `<${encodeIri(id)}>` : `_:dataset`
+    const rootRef = ttlName(rootClass)
 
-    const lines = buildProps(formData, fields)
-      .map(p => `    ${p.pred} ${p.objs.map(o => ttlObject(o, 4)).join(', ')}`)
+    const lines = props.map(p => `    ${ttlName(p.pred)} ${p.objs.map(o => ttlObject(o, 4)).join(', ')}`)
 
     if (lines.length === 0) {
-      return [...prefixes, `${subject} a ${rootClass} .`].join('\n')
+      return [...prefixes, `${subject} a ${rootRef} .`].join('\n')
     }
 
     const body = lines.map((l, i) => i < lines.length - 1 ? l + ' ;' : l + ' .')
-    return [...prefixes, `${subject} a ${rootClass} ;`, ...body].join('\n')
+    return [...prefixes, `${subject} a ${rootRef} ;`, ...body].join('\n')
   }
 }
 
+// XML 1.0 cannot represent most control characters at all (not even as
+// &#...;), nor U+FFFE/U+FFFF or lone surrogates, so they are dropped.
+const INVALID_XML_CHARS = /[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu
+
 function escapeXML(s) {
   return String(s)
+    .replace(INVALID_XML_CHARS, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
 }
 
+const TURTLE_ESCAPES = { '\\': '\\\\', '"': '\\"', '\n': '\\n', '\r': '\\r' }
+
 function escapeTurtle(s) {
-  return s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\r/g, '\\r')
+  return String(s).replace(/[\\"\n\r]|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ufffe\uffff]/g,
+    c => TURTLE_ESCAPES[c] ?? `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
 }
 
 // Sub-objects have prefixed property keys like "foaf:name", "vcard:fn"

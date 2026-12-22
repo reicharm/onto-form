@@ -466,11 +466,7 @@ Im Wizard-Modus wird nur die aktuelle Gruppe validiert (`groupFieldErrors(curren
 `fieldComputes.js` exportiert:
 
 - `fieldComputeFns`: benannte Funktionen
-<<<<<<< Updated upstream
 - `applyComputes(config, formData, lang)` → `Promise<formData>`: wendet alle Compute-Funktionen an und füllt anschließend alle leeren `generate`-Felder (via `applyGenerates`); gibt neues `formData` zurück (nur bei tatsächlicher Änderung)
-=======
-- `applyComputes(config, formData, lang)`: wendet alle Compute-Funktionen an, gibt neues `formData` zurück (nur bei tatsächlicher Änderung). Auch als Library-Export verfügbar: `import { applyComputes } from 'onto-form'`.
->>>>>>> Stashed changes
 
 **Signatur**: `(formData, lang, fieldId) => value | undefined`
 
