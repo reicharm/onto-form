@@ -1,4 +1,5 @@
 import { Parser } from 'n3'
+import { WELL_KNOWN_PREFIXES } from './namespaces.js'
 
 /**
  * Parse a Turtle string into a subject→triples Map, plus the @prefix
@@ -27,20 +28,8 @@ export async function parseTTLToStore(ttlContent) {
   return { store, prefixes }
 }
 
-const PREFIXES = {
-  'http://purl.org/dc/terms/':             'dct:',
-  'http://www.w3.org/ns/dcat#':            'dcat:',
-  'http://xmlns.com/foaf/0.1/':            'foaf:',
-  'http://www.w3.org/2004/02/skos/core#':  'skos:',
-  'http://www.w3.org/2006/vcard/ns#':      'vcard:',
-  'http://www.w3.org/ns/locn#':            'locn:',
-  'http://www.w3.org/2006/time#':          'time:',
-  'http://www.opengis.net/ont/geosparql#': 'geo:',
-  'http://www.w3.org/ns/adms#':            'adms:',
-  'http://www.w3.org/ns/prov#':            'prov:',
-  'http://purl.org/dc/elements/1.1/':      'dc:',
-  'http://dcat-ap.at/dev/dmp/':            'dcatapatdmp:',
-}
+// namespace IRI → 'prefix:' (the reverse of WELL_KNOWN_PREFIXES)
+const PREFIXES = Object.fromEntries(Object.entries(WELL_KNOWN_PREFIXES).map(([prefix, ns]) => [ns, `${prefix}:`]))
 
 /**
  * Shorten a full IRI to a prefixed form, or return the local name as fallback.

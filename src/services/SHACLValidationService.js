@@ -14,7 +14,9 @@
  *                 sh:BlankNodeOrIRI → value must be a URI or a structured value
  *                 sh:BlankNode      → value must be a structured value
  *     A structured (sub-object) value is exported as a blank node - see
- *     RDFExporter - so it is checked as one, not by its inner strings.
+ *     RDFExporter - so it is checked as one, not by its inner strings. Plain
+ *     values are typed by RDFExporter as well: a URL in a text field or in
+ *     dct:identifier is a literal.
  *   sh:datatype   xsd:anyURI → valid URI
  *                 xsd:date   → valid date string
  *   sh:pattern    — JavaScript RegExp test
@@ -29,6 +31,7 @@
  *   { fieldId, fieldLabel, groupId, severity, constraint, message, shapeRef }
  */
 
+import { exportedTerms } from './RDFExporter.js'
 import { parseTTLToStore, compactIRI, isAbsoluteURI, isISODate } from './rdfUtils.js'
 
 const SH   = 'http://www.w3.org/ns/shacl#'
@@ -88,10 +91,10 @@ export class SHACLValidationService {
       // ── sh:nodeKind ────────────────────────────────────────────────────────
       const allowedKinds = NODE_KINDS[prop.nodeKind]
       if (allowedKinds) {
-        const bad = nodeTerms(value).filter(term => !allowedKinds.includes(term.kind))
+        const bad = exportedTerms(fieldId, value, config?.fields?.[fieldId]).filter(term => !allowedKinds.includes(term.kind))
         if (bad.length) {
           const kindName = prop.nodeKind.slice(SH.length)
-          const shown = bad.slice(0, 2).map(term => term.kind === 'bnode' ? '[…]' : term.text).join(', ')
+          const shown = bad.slice(0, 2).map(term => term.kind === 'bnode' ? '[…]' : term.value).join(', ')
           violations.push(violation(ctx, prop.severity, 'nodeKind',
             `${NODE_KIND_TEXT[kindName]?.de ?? `Ungültige Knotenart (sh:nodeKind sh:${kindName}).`} Ungültig: ${shown}`,
             `${NODE_KIND_TEXT[kindName]?.en ?? `Invalid node kind (sh:nodeKind sh:${kindName}).`} Invalid: ${shown}`
@@ -182,32 +185,10 @@ const NODE_KIND_TEXT = {
   BlankNodeOrIRI: { de: 'Wert muss eine URI oder eine strukturierte Angabe sein (sh:nodeKind sh:BlankNodeOrIRI).', en: 'Value must be a URI or a structured value (sh:nodeKind sh:BlankNodeOrIRI).' },
 }
 
-/**
- * The RDF terms a field value is exported as (mirrors RDFExporter's
- * buildObjects): a sub-object (keys like "foaf:name") is a blank node, a
- * { value, lang } item or a language map is a literal, a string is an IRI
- * when it is an absolute URI and a literal otherwise.
- */
-function nodeTerms(value) {
-  if (value == null || value === '') return []
-  if (Array.isArray(value)) return value.flatMap(nodeTerms)
-  if (typeof value === 'object') {
-    if ('value' in value) return value.value ? [{ kind: 'literal', text: String(value.value) }] : []
-    if (isSubObject(value)) return hasSubValue(value) ? [{ kind: 'bnode', text: '' }] : []
-    return Object.values(value).filter(v => v).map(v => ({ kind: 'literal', text: String(v) }))
-  }
-  const text = String(value)
-  if (!text.trim()) return []
-  return [{ kind: isAbsoluteURI(text) ? 'iri' : 'literal', text }]
-}
-
 function isSubObject(v) {
   return typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).some(k => k.includes(':'))
 }
 
-function hasSubValue(obj) {
-  return Object.entries(obj).some(([k, v]) => k !== 'rdf:type' && k.includes(':') && nodeTerms(v).length > 0)
-}
 
 function violation(ctx, rawSeverity, constraint, messageDe, messageEn) {
   return {

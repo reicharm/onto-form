@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { RDFExporter } from '../../src/services/RDFExporter.js'
 
 const exporter = new RDFExporter()
@@ -342,6 +342,71 @@ describe('RDFExporter', () => {
       expect(() => exporter.toJSONLD({ 'dcat:byteSize': 1024 })).not.toThrow()
     })
   })
+  describe('values typed by their field config (not guessed from the value)', () => {
+    const exporter = new RDFExporter()
+    const ttl = (data, fields) => exporter.toTurtle(data, 'dcat-ap-3', 'dcat:Dataset', undefined, fields)
+
+    it('text and textarea fields stay plain literals even when the value looks like a URI or a date', () => {
+      const out = ttl(
+        { 'dcat:version': '2024-03-01', 'adms:versionNotes': 'https://example.at/changelog ist die Quelle' },
+        { 'dcat:version': { type: 'text' }, 'adms:versionNotes': { type: 'textarea' } },
+      )
+      expect(out).toContain('dcat:version "2024-03-01" ;')
+      expect(out).toContain('adms:versionNotes "https://example.at/changelog ist die Quelle"')
+      expect(out).not.toContain('<https://example.at/changelog')
+    })
+
+    it('date fields: xsd:date for a date, xsd:dateTime when a time is included', () => {
+      const out = ttl(
+        { 'dct:issued': '2024-03-01T10:15:00', 'dct:modified': '2024-03-02' },
+        { 'dct:issued': { type: 'date' }, 'dct:modified': { type: 'date' } },
+      )
+      expect(out).toContain('dct:issued "2024-03-01T10:15:00"^^xsd:dateTime')
+      expect(out).toContain('dct:modified "2024-03-02"^^xsd:date')
+    })
+
+    it('uri and select fields are IRIs; characters Turtle forbids are percent-encoded instead of breaking the Turtle', () => {
+      const out = ttl(
+        { 'dcat:landingPage': 'https://example.at/page', 'dcat:theme': ['http://publications.europa.eu/resource/authority/data-theme/REGI'], 'foaf:page': 'https://example.at/a b' },
+        { 'dcat:landingPage': { type: 'uri' }, 'dcat:theme': { type: 'multiselect' }, 'foaf:page': { type: 'uri' } },
+      )
+      expect(out).toContain('dcat:landingPage <https://example.at/page>')
+      expect(out).toContain('dcat:theme <http://publications.europa.eu/resource/authority/data-theme/REGI>')
+      expect(out).toContain('foaf:page <https://example.at/a%20b>')
+    })
+
+    it('a phone number and a publisher entered as an IRI in a text field stay IRIs', () => {
+      const fields = { 'vcard:hasTelephone': { type: 'text' }, 'dct:publisher': { type: 'text' } }
+      const out = ttl({ 'vcard:hasTelephone': 'tel:+4315312', 'dct:publisher': 'https://example.at/org/1' }, fields)
+      expect(out).toContain('vcard:hasTelephone <tel:+4315312>')
+      expect(out).toContain('dct:publisher <https://example.at/org/1>')
+      expect(ttl({ 'vcard:hasTelephone': '+43 1 5312' }, fields)).toContain('vcard:hasTelephone "+43 1 5312"')
+    })
+
+    it('e-mail properties are written as mailto: IRIs (the importer strips the scheme)', () => {
+      const out = ttl(
+        { 'dcat:contactPoint': { 'vcard:fn': 'Stadt Wien', 'vcard:hasEmail': 'office@wien.gv.at' } },
+        { 'dcat:contactPoint': { type: 'object', subFields: [{ id: 'vcard:fn', type: 'text' }, { id: 'vcard:hasEmail', type: 'text' }] } },
+      )
+      expect(out).toContain('vcard:hasEmail <mailto:office@wien.gv.at>')
+      expect(out).toContain('vcard:fn "Stadt Wien"')
+    })
+
+    it('dcat:mediaType (a text field) is an IRI when a full IRI is entered, a literal otherwise', () => {
+      const fields = { 'dcat:mediaType': { type: 'text' } }
+      expect(ttl({ 'dcat:mediaType': 'https://www.iana.org/assignments/media-types/text/csv' }, fields))
+        .toContain('dcat:mediaType <https://www.iana.org/assignments/media-types/text/csv>')
+      expect(ttl({ 'dcat:mediaType': 'text/csv' }, fields)).toContain('dcat:mediaType "text/csv"')
+    })
+
+    it('without field config the value is still inferred - but never as an IRI containing whitespace', () => {
+      const out = ttl({ 'dcat:landingPage': 'https://example.at/page', 'dct:issued': '2024-03-01', 'dct:source': 'https://example.at/a b' }, {})
+      expect(out).toContain('dcat:landingPage <https://example.at/page>')
+      expect(out).toContain('dct:issued "2024-03-01"^^xsd:date')
+      expect(out).toContain('dct:source "https://example.at/a b"')
+    })
+  })
+
   describe('sub-objects are serialized recursively, like top-level fields', () => {
     const fields = {
       'dcat:distribution': {
@@ -466,6 +531,32 @@ describe('RDFExporter', () => {
 
     it('a config without rootClass falls back to dcat:Dataset', () => {
       expect(exporter.toTurtle({}, { fields: {} })).toContain('a dcat:Dataset')
+    })
+  })
+  describe('warning when called without field metadata', () => {
+    const load = async () => {
+      vi.resetModules()
+      return new (await import('../../src/services/RDFExporter.js')).RDFExporter()
+    }
+
+    it('warns once, naming the fix, when data is exported without fields', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const ex = await load()
+      ex.toTurtle({ 'dcat:byteSize': 1 })
+      ex.toRDFXML({ 'dcat:byteSize': 1 }, 'dzg')
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn.mock.calls[0][0]).toContain('exporter.toTurtle(formData, formConfig)')
+      warn.mockRestore()
+    })
+
+    it('does not warn when fields are passed, or when there is no data', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const ex = await load()
+      ex.toTurtle({ 'dcat:byteSize': 1 }, { fields: {} })
+      ex.toTurtle({ 'dcat:byteSize': 1 }, 'dzg', 'dcat:Dataset', {}, {})
+      ex.toTurtle({})
+      expect(warn).not.toHaveBeenCalled()
+      warn.mockRestore()
     })
   })
 })

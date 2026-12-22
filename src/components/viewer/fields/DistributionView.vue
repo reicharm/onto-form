@@ -7,15 +7,15 @@
       <div class="dist-links">
         <template v-if="buttonLinks">
           <a
-            v-if="dist['dcat:accessURL']"
-            :href="dist['dcat:accessURL']"
+            v-if="safeHref(dist['dcat:accessURL'])"
+            :href="safeHref(dist['dcat:accessURL'])"
             target="_blank"
             rel="noopener noreferrer"
             class="dist-btn dist-btn--access"
           >🔗 {{ t('dist.btn.access') }}</a>
           <a
-            v-if="dist['dcat:downloadURL']"
-            :href="dist['dcat:downloadURL']"
+            v-if="safeHref(dist['dcat:downloadURL'])"
+            :href="safeHref(dist['dcat:downloadURL'])"
             target="_blank"
             rel="noopener noreferrer"
             class="dist-btn dist-btn--download"
@@ -23,8 +23,8 @@
         </template>
         <template v-else>
           <a
-            v-if="dist['dcat:accessURL']"
-            :href="dist['dcat:accessURL']"
+            v-if="safeHref(dist['dcat:accessURL'])"
+            :href="safeHref(dist['dcat:accessURL'])"
             target="_blank"
             rel="noopener noreferrer"
             class="dist-link"
@@ -33,8 +33,8 @@
             {{ dist['dcat:accessURL'] }}
           </a>
           <a
-            v-if="dist['dcat:downloadURL']"
-            :href="dist['dcat:downloadURL']"
+            v-if="safeHref(dist['dcat:downloadURL'])"
+            :href="safeHref(dist['dcat:downloadURL'])"
             target="_blank"
             rel="noopener noreferrer"
             class="dist-link"
@@ -77,6 +77,7 @@ import { computed } from 'vue'
 import { useTranslations } from '../../../composables/useTranslations.js'
 import { formatDate } from '../../../utils/formatDate.js'
 import { resolveLangValue } from '../../../utils/resolveLangValue.js'
+import { safeHref } from '../../../utils/safeUrl.js'
 
 const props = defineProps({
   field: { type: Object, required: true },
